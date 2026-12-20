@@ -1,0 +1,46 @@
+name: Prepare Windows draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Successful Windows desktop build run ID'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Promote a verified Windows build to a draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          test "$(jq -r '.path' <<< "$run")" = '.github/workflows/windows.yml'
+          test "$(jq -r '.head_branch' <<< "$run")" = 'main'
+          test "$(jq -r '.conclusion' <<< "$run")" = 'success'
+          test "$(jq -r '.head_repository.full_name' <<< "$run")" = "$GH_REPO"
+          sha=$(jq -r '.head_sha' <<< "$run")
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          version=$(gh api "repos/$GH_REPO/contents/nexapage/__init__.py?ref=$sha" --jq .content | base64 -d | sed -n 's/^__version__ = "\([0-9][0-9.]*\)"$/\1/p')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir release
+          gh run download "$RUN_ID" --name NexaPage-Windows-x64 --dir release
+          package="NexaPage-${version}-Windows-x64.zip"
+          test -s "release/$package"
+          (cd release && sha256sum "$package" > SHA256SUMS.txt)
+          gh release create "v$version" "release/$package" release/SHA256SUMS.txt \
+            --target "$sha" --draft --prerelease --title "NexaPage $version" \
+            --notes "Development preview. Windows x64 portable ZIP from successful Actions run $RUN_ID. Unsigned; review licenses and manually validate on Windows before publishing. Attach the separately built Mac Studio arm64 DMG."
