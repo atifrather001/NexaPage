@@ -1,0 +1,35 @@
+NexaPage 0.1.0 — Third-party notices
+===================================
+
+NexaPage's original code is released under the MIT license (see LICENSE.txt).
+Third-party components remain under their own terms.
+
+Qt 6.10.3, PySide6-Essentials 6.10.3 and shiboken6 6.10.3
+  Copyright The Qt Company Ltd and other contributors.
+  The project uses the open-source LGPL-3.0 option of the dynamically linked
+  libraries; some components have additional permissive licenses. The full
+  GPL-3.0 and LGPL-3.0 license texts are in licenses/.
+  Qt licenses: https://www.qt.io/licensing/open-source-lgpl-obligations
+  Qt for Python licenses: https://doc.qt.io/qtforpython-6/licenses.html
+  Upstream source: https://download.qt.io/official_releases/qt/6.10/6.10.3/
+  PySide/shiboken sources: https://download.qt.io/official_releases/QtForPython/
+  Upstream third-party attributions: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+  A source build uses the upstream Qt shared libraries as installed by pip,
+  with no NexaPage modifications. Packaging uses an onedir (not onefile)
+  layout; Qt libraries remain separate. See docs/RELEASE_CHECKLIST.md before
+  distributing binaries, including the corresponding-source obligation.
+
+Noto Nastaliq Urdu and Noto Naskh Arabic (regular and bold)
+  Google and Noto contributors. The unmodified fonts are redistributed under
+  the SIL Open Font License 1.1. The font copyright and license are in
+  fonts/LICENSE.txt. Source: https://github.com/notofonts
+
+Python runtime (only packaged binaries)
+  Python Software Foundation License. https://docs.python.org/3/license.html
+
+PyInstaller bootloader (only packaged binaries)
+  GPL with the PyInstaller bootloader exception:
+  https://pyinstaller.org/en/stable/license.html
+
+Imported user fonts are not distributed by NexaPage. Users are responsible for
+ensuring any imported font is appropriately licensed.

@@ -1,0 +1,58 @@
+name: Windows desktop build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+      - name: Test source and create native Windows package
+        shell: pwsh
+        run: ./scripts/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaPage-Windows-x64
+          path: dist/NexaPage-*-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: build-windows-x64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaPage-Windows-x64
+          path: release
+      - name: Verify tag and draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python3 -c 'from nexapage import __version__; print(__version__)')
+          test "${GITHUB_REF_NAME}" = "v${VERSION}"
+          sha256sum release/*.zip > release/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --draft --prerelease \
+            --title "NexaPage $VERSION" --notes "Development preview. Windows x64 portable package. Review licenses and test on Windows before publishing; attach separately built Mac Studio arm64 DMG."
