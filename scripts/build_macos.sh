@@ -31,7 +31,7 @@ if [[ "$PACKAGE_ONLY" == false ]]; then
   "$PYTHON" -m venv .venv
   source .venv/bin/activate
   python -m pip install -r requirements-build.txt
-  python -m unittest discover -s tests -v
+  python scripts/run_build_check.py --label "Automated tests" --timeout 180 -- python -m unittest discover -s tests -v
   python -m PyInstaller --noconfirm --clean --onedir --windowed --name NexaPage \
     --icon nexapage/assets/icon.icns --add-data "nexapage/assets:nexapage/assets" \
     --osx-bundle-identifier com.nexasecureai.nexapage --target-arch arm64 main.py
@@ -40,7 +40,7 @@ else
 fi
 [[ -x "$APP/Contents/MacOS/NexaPage" ]] || { echo "No built app found. Run without --package-only first."; exit 1; }
 file "$APP/Contents/MacOS/NexaPage" | grep -q arm64 || { echo "The existing app is not an Apple Silicon build."; exit 1; }
-"$APP/Contents/MacOS/NexaPage" --smoke-test
+"$PYTHON" scripts/run_build_check.py --label "Packaged app smoke test" --timeout 90 -- "$APP/Contents/MacOS/NexaPage" --smoke-test
 
 # Create the image in a unique temporary directory. Never destroy the previous
 # installer until the new one has been created successfully.

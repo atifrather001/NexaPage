@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PySide6.QtCore import Qt,QSettings
 from PySide6.QtGui import QTextCursor
@@ -12,9 +13,8 @@ from nexapage.urdu import language,normalise_urdu
 class UrduLanguageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app=create_app();cls.engine=language()
-        cls.tmp=tempfile.TemporaryDirectory();QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-        QSettings.setPath(QSettings.Format.IniFormat,QSettings.Scope.UserScope,cls.tmp.name)
+        cls.app=create_app(isolated=True);cls.engine=language()
+        cls.tmp=tempfile.TemporaryDirectory()
 
     def test_actual_bundled_dictionary(self):
         self.assertGreater(len(self.engine.words),100000)
@@ -80,8 +80,9 @@ class UrduLanguageTests(unittest.TestCase):
         finally:self.engine.user_words.discard(personal)
 
     def test_review_panel_candidates_and_mode_migration(self):
-        settings=QSettings();settings.setValue("input","Urdu phonetic");settings.setValue("word_input_v3",False)
-        w=MainWindow();w.show();self.app.processEvents();w.engine=self.engine
+        root=Path(self.tmp.name)/"proofing"
+        settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat);settings.setValue("input","Urdu phonetic");settings.setValue("word_input_v3",False)
+        w=MainWindow(settings=settings,data_dir=root/"data",restore_recovery=False);w.show();self.app.processEvents();w.engine=self.engine
         try:
             self.assertEqual(w.editor().mode,"Roman Urdu")
             e=w.editor();QTest.keyClicks(e,"mausam")

@@ -288,9 +288,12 @@ class Editor(QTextEdit):
         menu.exec(event.globalPos());menu.deleteLater()
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, settings=None, data_dir=None, restore_recovery=True):
         super().__init__()
-        self.settings=QSettings()
+        # Explicit injection for automated builds. Normal app launches retain
+        # exactly the existing settings, fonts and recovery location.
+        self.settings=settings if settings is not None else QSettings()
+        self.data_dir=Path(data_dir) if data_dir is not None else Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
         self.mode=self.settings.value("input","Roman Urdu")
         # Upgrade the previous default once; users who intentionally select
         # phonetic input after this upgrade keep their choice.
@@ -312,7 +315,7 @@ class MainWindow(QMainWindow):
         self.font_size=int(self.settings.value("font_size",20))
         self.theme=self.settings.value("theme","Dark")
         self.auto=self.settings.value("autosave",True,type=bool)
-        self.recovery=Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))/"recovery"
+        self.recovery=self.data_dir/"recovery"
         self.recovery.mkdir(parents=True,exist_ok=True)
         self.resize(1440,940)
         self.setMinimumSize(1020,620)
@@ -345,7 +348,7 @@ class MainWindow(QMainWindow):
         self.timer=QTimer(self)
         self.timer.timeout.connect(self.autosave)
         self.timer.start(30000)
-        self.offer_recovery()
+        if restore_recovery:self.offer_recovery()
 
     def editor(self):
         widget=self.tabs.currentWidget()
@@ -1157,7 +1160,7 @@ class MainWindow(QMainWindow):
             path,_=QFileDialog.getOpenFileName(d,"Import font","","Fonts (*.ttf *.otf)")
             if path:
                 import shutil
-                folder=Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))/"fonts";folder.mkdir(parents=True,exist_ok=True)
+                folder=self.data_dir/"fonts";folder.mkdir(parents=True,exist_ok=True)
                 dst=folder/(uuid.uuid4().hex+Path(path).suffix)
                 try:
                     shutil.copyfile(path,dst)
@@ -1199,33 +1202,46 @@ class MainWindow(QMainWindow):
         t.setPlainText("NEXAPAGE — MIT\n\n"+license_path.read_text(encoding="utf-8")+"\n\n"+(ASSETS/"THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")+"\n\nBUNDLED NOTO FONTS\n"+(ASSETS/"fonts"/"LICENSE.txt").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"licenses"/"LGPL-3.0.txt").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"licenses"/"GPL-3.0.txt").read_text(encoding="utf-8"));t.append("\n\nURDU LANGUAGE DATA\n"+(ASSETS/"language"/"NOTICE.md").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"language"/"LGPL-2.1.txt").read_text(encoding="utf-8"));l.addWidget(t)
         b=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);b.rejected.connect(d.reject);l.addWidget(b);d.exec()
 
-def load_fonts():
+def load_fonts(include_user_fonts=True):
     for file in (ASSETS/"fonts").glob("*.ttf"):QFontDatabase.addApplicationFont(str(file))
+    if not include_user_fonts:return
     folder=Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))/"fonts"
     if folder.exists():
         for file in folder.iterdir():
             if file.suffix.lower() in {".ttf",".otf"}:QFontDatabase.addApplicationFont(str(file))
 
-def create_app():
+def create_app(*, isolated=False):
     app=QApplication.instance() or QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setOrganizationName("NexaSecure Cloud and AI")
     app.setApplicationName(PRODUCT);app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(str(ASSETS/"icon.png")))
-    load_fonts()
+    load_fonts(include_user_fonts=not isolated)
     return app
 
 def main():
+    if "--smoke-test" in sys.argv:
+        # Never read, alter or prompt for real user settings/recovery snapshots
+        # while building and smoke-testing an installed or unpackaged app.
+        import tempfile
+        app=create_app(isolated=True)
+        with tempfile.TemporaryDirectory(prefix="nexapage-smoke-") as folder:
+            settings=QSettings(str(Path(folder)/"settings.ini"),QSettings.Format.IniFormat)
+            window=MainWindow(settings=settings,data_dir=Path(folder)/"data",restore_recovery=False)
+            window.show();app.processEvents()
+            try:
+                ed=window.editor();ed.setPlainText("اردو زبان — NexaPage")
+                path=Path(folder)/"test.nxp";save_document(path,ed.toHtml(),ed.page)
+                html,page=open_document(path);assert "اردو" in html
+                printer=window.printer(ed);printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+                out=Path(folder)/"test.pdf";printer.setOutputFileName(str(out));window.print_layout(ed,printer)
+                assert out.exists() and out.stat().st_size>0
+            finally:
+                for i in range(window.tabs.count()):window.tabs.widget(i).editor.document().setModified(False)
+                window.close();app.processEvents()
+        print("NexaPage isolated smoke test passed.",flush=True)
+        return
     app=create_app()
     window=MainWindow()
     window.show()
-    if "--smoke-test" in sys.argv:
-        import tempfile
-        with tempfile.TemporaryDirectory() as folder:
-            ed=window.editor();ed.setPlainText("اردو زبان — NexaPage")
-            path=Path(folder)/"test.nxp";save_document(path,ed.toHtml(),ed.page)
-            html,page=open_document(path);assert "اردو" in html
-            p=window.printer(ed);p.setOutputFormat(QPrinter.OutputFormat.PdfFormat);out=Path(folder)/"test.pdf";p.setOutputFileName(str(out));window.print_layout(ed,p)
-            assert out.exists() and out.stat().st_size>0
-        app.exit(0);return
     sys.exit(app.exec())

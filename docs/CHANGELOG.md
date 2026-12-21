@@ -12,8 +12,10 @@
   optional conservative typo autocorrection with Undo.
 - New Review ribbon, redesigned icon actions, document paper preview, page
   shadows, richer visual template picker and input guidance.
-- 20 automated tests including transliteration, Urdu issues, Unicode offsets,
+- 21 automated tests including transliteration, Urdu issues, Unicode offsets,
   non-destructive proofing, correction, private dictionary and mode migration.
+- Automated build verification uses isolated settings and recovery directories,
+  avoids blocking modal-dialog tests, and enforces timeouts on macOS checks.
 - The spelling dictionary is not a full contextual grammar checker.
 
 ## 0.2.0 — Publishing workspace preview

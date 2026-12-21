@@ -18,12 +18,13 @@ class WorkspaceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp=tempfile.TemporaryDirectory()
-        cls.app=create_app()
-        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-        QSettings.setPath(QSettings.Format.IniFormat,QSettings.Scope.UserScope,cls.tmp.name)
+        cls.app=create_app(isolated=True)
+
 
     def setUp(self):
-        self.window=MainWindow()
+        root=Path(self.tmp.name)/self._testMethodName
+        settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat)
+        self.window=MainWindow(settings=settings,data_dir=root/"data",restore_recovery=False)
         self.window.resize(1440,940)
         self.window.show()
         self.app.processEvents()
