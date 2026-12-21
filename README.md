@@ -4,15 +4,17 @@
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
 
-NexaPage 0.2.0 is the publishing workspace development preview.
+NexaPage 0.2.1 is the Urdu language and publishing workspace development preview.
 
-![NexaPage mixed Urdu and English editor](docs/screenshots/workspace-v0.2.png)
+![NexaPage live Urdu transliteration and proofreading](docs/screenshots/urdu-proofing-v0.2.1.png)
+
+The example intentionally contains two misspellings to demonstrate the proofing panel.
 
 [View About screen](docs/screenshots/about.png).
 
 ## What works in this preview
 
-- Redesigned ribbon (Home, Insert, Layout, View), navigation and live heading outline,
+- Redesigned ribbon (Home, Insert, Layout, Review, View), navigation and live heading outline,
   search with match count, page properties, rulers and non-destructive 25–250% zoom.
 - Editable Urdu letter, Urdu article and English report templates; paragraph styles,
   line spacing, A3/B5 paper options and individually configurable margins.
@@ -20,9 +22,14 @@ NexaPage 0.2.0 is the publishing workspace development preview.
 - Bundled Noto Nastaliq Urdu and Noto Naskh Arabic regular/bold fonts, installed
   system fonts, and app-local TTF/OTF import.
 - System input, NexaPage Urdu phonetic mapping, Arabic keyboard and an offline
-  Roman Urdu dictionary with hundreds of common spellings and an app-local
-  custom dictionary (Edit → Roman Urdu dictionary). Unknown words remain unchanged; the candidate
-  selector exposes alternatives. No physical Urdu keyboard is required.
+  Roman Urdu engine with more than 1,200 curated Roman spellings, phonetic
+  dictionary lookup, visible candidates, and a remembered personal dictionary.
+  Uncertain words remain as typed unless a suggestion is selected. No physical
+  Urdu keyboard is required.
+- Offline Urdu proofing against more than 107,000 normalized lexical entries.
+  Red spelling underlines are view-only; Review lets you replace, ignore, or add
+  words. Optional common-typo autocorrection is disabled by default.
+- Refined ribbon icons, print-area diagram, page elevation and template gallery.
 - On-screen character keyboard with shift characters, document tabs, font family,
   point size, bold, italic, underline, foreground/highlight, lists, alignment,
   paragraph direction, proportional line spacing, zoom, images and tables.
@@ -41,7 +48,9 @@ with independently specified margins or new paper sizes use .nxp version 2, whic
 requires NexaPage 0.2.0 or newer.
 
 Advanced Nastaliq justification, a publishing layout engine, frames, master pages,
-DOCX/ODT, InPage import, CMYK, spelling/grammar, and AI are roadmap work.
+DOCX/ODT, InPage import, CMYK, contextual grammar/style correction and AI are roadmap work.
+The initial spelling engine is dictionary-based: proper names, uncommon words
+and grammatical errors may be missed or require review.
 
 ## Try from source
 
@@ -67,21 +76,44 @@ py -3.12 -m venv .venv
 
 ## How to type Urdu
 
-Use the input selector at the top right. Select **Urdu phonetic** to type
-characters by sound, e.g. `slam` → سلام. Select **Roman Urdu** to type a known
-Roman spelling and press Space; e.g. `assalam alaikum` → السلام علیکم.
-Choose **Keyboard** to see the actual mapping. Switch to **System / English**
-to type with your existing operating-system input method. Right/left paragraph
-direction controls are independent of the selected keyboard.
+The default is **Roman Urdu**. Type Roman Urdu words normally and press Space
+or punctuation to commit a confident candidate. Examples:
 
-The mapping and Roman vocabulary are an initial NexaPage design, not a certified
-copy of any legacy keyboard. See [roadmap](docs/ROADMAP.md).
+| Roman input | Urdu output |
+| --- | --- |
+| kal mausam saaf hoga | کل موسم صاف ہوگا |
+| aap kaisay hain | آپ کیسے ہیں |
+| mein aaj urdu likhna seekh raha hoon | میں آج اردو لکھنا سیکھ رہا ہوں |
+| mujhy urdu likhni hy | مجھے اردو لکھنی ہے |
+| bht shukria | بہت شکریہ |
+
+Use the live candidate buttons (or Tab to explicitly choose the first suggestion)
+to accept alternative or approximate spellings, which NexaPage remembers locally.
+**Keep English** leaves the current word as Latin text. Unknown/ambiguous words
+are not silently guessed. Select existing Roman text and choose Review → Convert
+selection to convert confident words in the selection (plain text replacement).
+Use **Urdu phonetic** for direct character-by-character keyboard mapping, or
+**System / English** for the operating system's input method. Choose Keyboard to
+see the layout.
+
+## Urdu spelling and word correction
+
+In the left sidebar choose **Proofing**, or Review → Check spelling.
+Red underlines flag possible errors. Select a listed word (or right-click an
+underlined word) and choose a replacement, Ignore, or Add word. Your personal
+dictionary is stored on your device. The optional **Auto-correct common typos**
+setting replaces only curated typos at word boundaries, with Undo available.
+It is off by default. The proofing engine is paused in Arabic input mode.
+
+The native spelling dictionary, frequency list, and Nexanasikh vocabulary are
+separate licensed data resources documented in
+[nexapage/assets/language/NOTICE.md](nexapage/assets/language/NOTICE.md).
 
 ## Build Windows x64 on GitHub
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
 workflow run creates a portable Windows x64 ZIP in Actions artifacts. Tags
-matching `v0.2.0` (the application version) create a draft prerelease containing
+matching `v0.2.1` (the application version) create a draft prerelease containing
 the tested ZIP and SHA-256 checksum. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
@@ -98,7 +130,7 @@ bash scripts/build_macos.sh
 This installs pinned build dependencies in an isolated virtual environment,
 runs tests, builds a native arm64 application with PyInstaller, smoke-tests
 the packaged executable, and creates a drag-to-Applications DMG. The output is
-`dist/NexaPage-0.2.0-macOS-arm64.dmg`. It is a local development build,
+`dist/NexaPage-0.2.1-macOS-arm64.dmg`. It is a local development build,
 not a signed/notarized production release.
 
 ## Tests
@@ -111,14 +143,18 @@ python main.py --smoke-test
 The tests cover input mappings, Roman Urdu, rich Unicode round-trips, malformed
 archives, restricted external document resources, image embedding, PDF creation,
 tabs, settings, About, real canvas typing, non-destructive zoom, heading outlines,
-asymmetric margins and format compatibility. Test with real long Urdu manuscripts before release.
+asymmetric margins, format compatibility, live Urdu candidates, complete phrase input,
+UTF-16-safe proofreading, correction/undo, personal dictionary and input-mode migration. Test with real long Urdu manuscripts before release.
 
 ## Project structure
 
 - `nexapage/app.py`: native UI, editor, input handling, document views, export
 - `nexapage/workspace.py`: page-scaled editor surface and rulers
 - `nexapage/document.py`: bounded versioned .nxp format; atomic writes; HTML sanitization
-- `nexapage/keyboard.py`: offline text entry mappings and built-in lexicon
+- `nexapage/keyboard.py`: offline direct-key input mappings and starter lexicon
+- `nexapage/urdu.py`: ranked local Roman Urdu input and spelling checks
+- `nexapage/ui.py`: original ribbon icons and paper preview
+- `nexapage/assets/language/`: separately licensed lexical data and notices
 - `nexapage/assets/`: approved brand icon, bundled fonts and notices
 - `tests/`: automated tests
 - `scripts/`: native package builders
@@ -127,5 +163,5 @@ asymmetric margins and format compatibility. Test with real long Urdu manuscript
 ## Licensing
 
 NexaPage's original source is released under the MIT License. It is free to use,
-modify and redistribute under that license. Qt/PySide6 and the bundled fonts
+modify and redistribute under that license. Qt/PySide6, the bundled fonts, and Urdu lexical data
 have separate terms, as described in `nexapage/assets/THIRD_PARTY_NOTICES.txt`.

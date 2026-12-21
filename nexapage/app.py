@@ -8,15 +8,18 @@ import sys
 import uuid
 from datetime import date
 
-from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, QUrl, qVersion
+from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal, QUrl, qVersion
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextListFormat
-from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSlider, QSplitter, QListWidget, QListWidgetItem, QTabWidget, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget, QInputDialog)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSlider, QSplitter, QListWidget, QListWidgetItem, QTabWidget, QMenu, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget, QInputDialog)
 from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from . import PRODUCT, PUBLISHER, REPOSITORY, __version__
 from .document import PageSettings, PAGE_SIZES, atomic_write, open_document, save_document, sanitize_html
 from .keyboard import PHONETIC, ARABIC, key_for, candidates
 from .workspace import PageCanvas
 from .document import PAPER_MM
+from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS
+from .ui import icon as ribbon_icon, PaperPreview
+from concurrent.futures import ThreadPoolExecutor
 
 ASSETS=Path(__file__).parent/"assets"
 MODES=("System / English","Urdu phonetic","Roman Urdu","Arabic")
@@ -27,7 +30,7 @@ FONT_NAME="Noto Nastaliq Urdu"
 
 def theme_styles(dark=True):
     bg, panel, raised, border, text, muted, accent, selected = (
-        ("#101927","#172335","#213148","#32445b","#e6edf6","#9aacc2","#7cb6ff","#29476b") if dark else
+        ("#101827","#192537","#22334a","#34465c","#ecf3fa","#9fb0c8","#79baff","#274b77") if dark else
         ("#eef2f8","#ffffff","#e5ecf6","#c8d3e2","#24334a","#64748b","#235eac","#dbeaff"))
     return f"""
     QMainWindow,QDialog,QWidget#chrome {{background:{bg};color:{text};}}
@@ -35,22 +38,36 @@ def theme_styles(dark=True):
     QLabel {{color:{text};}}
     QLabel#muted {{color:{muted};}}
     QLabel#panelTitle {{font-size:15px;font-weight:700;color:{text};}}
-    QFrame#ribbon,QWidget#sidebar,QWidget#header {{background:{panel};}}
+    QFrame#ribbon,QWidget#sidebar {{background:{panel};}}
+    QWidget#header {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {panel},stop:1 {bg});border-bottom:1px solid {border};}}
+    QWidget#suggestions {{background:{panel};border-bottom:1px solid {border};}}
+    QLabel#languageLabel {{font-weight:700;color:{accent};}}
+    QLabel#brand {{font-size:26px;font-weight:800;color:{text};}}
+    QLabel#muted {{color:{muted};}}
+    QPushButton#candidate {{background:{raised};color:{text};border:1px solid {border};padding:3px 10px;border-radius:7px;}}
+    QPushButton#candidate:hover {{background:{selected};border-color:{accent};}}
+    QPushButton#bestCandidate {{background:{selected};color:{text};border:1px solid {accent};padding:3px 10px;border-radius:7px;}}
+    QWidget#propertyCard {{background:{panel};border:1px solid {border};border-radius:8px;}}
+    QGroupBox {{border:1px solid {border};border-radius:7px;margin-top:14px;padding-top:8px;}}
+    QGroupBox::title {{subcontrol-origin:margin;left:9px;padding:0 4px;color:{muted};}}
+    QListWidget#issueList {{border-radius:6px;}}
+    
     QFrame#ribbon {{border-top:1px solid {border};border-bottom:1px solid {border};}}
+    QFrame#templateCard {{background:{panel};border:1px solid {border};border-radius:10px;}}
     QSplitter::handle {{background:{border};width:1px;}}
     QMenuBar,QMenu,QStatusBar {{background:{bg};color:{text};}}
     QMenu::item:selected {{background:{selected};}}
     QPushButton,QToolButton {{background:{raised};color:{text};border:1px solid {border};border-radius:5px;padding:6px 9px;}}
     QPushButton:hover,QToolButton:hover {{background:{selected};border-color:{accent};}}
     QPushButton:checked,QToolButton:checked {{background:{selected};border-color:{accent};color:{accent};}}
-    QPushButton#primary {{background:#326acd;color:white;border-color:#4a83e0;font-weight:600;}}
+    QPushButton#primary {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #356acc,stop:1 #347fb8);color:white;border-color:#4a83e0;font-weight:600;}}
     QPushButton#primary:hover {{background:#4380e9;}}
     QComboBox,QSpinBox,QLineEdit {{background:{bg};color:{text};border:1px solid {border};border-radius:5px;padding:5px 7px;min-height:19px;}}
     QComboBox::drop-down {{width:18px;}}
     QComboBox QAbstractItemView,QListWidget {{background:{panel};color:{text};selection-background-color:{selected};border:1px solid {border};outline:0;}}
     QListWidget::item {{padding:8px 5px;border-bottom:1px solid {border};}}
     QTabWidget::pane {{border:0;background:{panel};}}
-    QTabBar::tab {{background:{bg};color:{muted};padding:9px 15px;border:0;}}
+    QTabBar::tab {{background:{bg};color:{muted};padding:10px 18px;border:0;}}
     QTabBar::tab:selected {{color:{text};background:{panel};border-bottom:2px solid {accent};}}
     QTabBar::tab:hover {{color:{accent};}}
     QStatusBar {{border-top:1px solid {border};}}
@@ -68,6 +85,8 @@ DARK=theme_styles()
 LIGHT=theme_styles(False)
 
 class Editor(QTextEdit):
+    preferences_changed=Signal()
+    proof_refresh=Signal()
     def __init__(self, mode, font_name, size, direction):
         super().__init__()
         self.setObjectName("paper")
@@ -76,6 +95,10 @@ class Editor(QTextEdit):
         self.page=PageSettings()
         self.mode=mode
         self.lexicon={}
+        self.engine_provider=language
+        self.proof_enabled=True
+        self.auto_correct=False
+        self.spell_issues=[]
         self.document().setDefaultFont(QFont(font_name,size))
         self.setFont(QFont(font_name,size))
         self.setAcceptRichText(True)
@@ -128,45 +151,163 @@ class Editor(QTextEdit):
         if cur.hasSelection(): return None,""
         probe=QTextCursor(cur)
         probe.movePosition(QTextCursor.MoveOperation.StartOfBlock,QTextCursor.MoveMode.KeepAnchor)
-        match=re.search(r"[A-Za-z]+$",probe.selectedText())
-        if not match: return None,""
+        match=re.search(r"(?<![A-Za-z0-9@._/])[A-Za-z]+(?:['’][A-Za-z]+)*$",probe.selectedText())
+        if not match:return None,""
+        # Do not convert the beginning of a word when editing within it.
+        next_char=QTextCursor(cur);next_char.movePosition(QTextCursor.MoveOperation.NextCharacter,QTextCursor.MoveMode.KeepAnchor)
+        if re.match(r"[A-Za-z0-9']",next_char.selectedText()):return None,""
         word=match.group()
-        # Logical positions, not visual RTL movement.
         cur.setPosition(self.textCursor().position()-len(word))
         cur.setPosition(self.textCursor().position(),QTextCursor.MoveMode.KeepAnchor)
         return cur,word
 
-    def convert_roman(self, option=None):
+    def roman_result(self,word):
+        engine=self.engine_provider()
+        if engine is not None:return engine.lookup(word,self.lexicon)
+        # While the full dictionary is being prepared, use the starter
+        # dictionary instead of blocking the editor.
+        from .urdu import RomanResult,EXTRA
+        key=normalise_roman(word)
+        opts=tuple(dict.fromkeys(([self.lexicon[key]] if key in self.lexicon else [])+([EXTRA[key]] if key in EXTRA else [])+candidates(word,self.lexicon)))
+        return RomanResult(opts,bool(opts),"Dictionary loading")
+
+    def convert_roman(self, option=None, remember=False, explicit=False):
         cur,word=self.roman_word()
-        opts=candidates(word,self.lexicon)
-        if cur is not None and opts:
-            cur.insertText(option if option in opts else opts[0])
-            self.setTextCursor(cur)
-            return True
-        return False
+        if cur is None:return False
+        result=self.roman_result(word)
+        if not result.choices or (option is None and not result.automatic and not explicit):return False
+        value=option if option in result.choices else result.choices[0]
+        cur.insertText(value);self.setTextCursor(cur)
+        if remember:
+            self.lexicon[normalise_roman(word)]=value;self.preferences_changed.emit()
+        return True
+
+    def auto_correct_word(self):
+        if not self.auto_correct or self.mode=="Arabic" or self.textCursor().hasSelection():return
+        probe=QTextCursor(self.textCursor());probe.movePosition(QTextCursor.MoveOperation.StartOfBlock,QTextCursor.MoveMode.KeepAnchor)
+        text=probe.selectedText();tokens=list(URDU_TOKEN.finditer(text))
+        if not tokens or tokens[-1].end()!=len(text):return
+        word=tokens[-1].group();correct=CORRECTIONS.get(normalise_urdu(word))
+        if not correct:return
+        engine=self.engine_provider()
+        if engine and (normalise_urdu(word) in engine.user_words or normalise_urdu(word) in engine.ignored):return
+        c=self.textCursor();end=c.position();c.setPosition(end-len(word.encode("utf-16-le"))//2);c.setPosition(end,QTextCursor.MoveMode.KeepAnchor)
+        c.insertText(correct);self.setTextCursor(c)
+
+    def insert_boundary(self,char):
+        c=self.textCursor();c.beginEditBlock()
+        converted=self.convert_roman() if self.mode=="Roman Urdu" else False
+        self.auto_correct_word()
+        previous=QTextCursor(self.textCursor());previous.movePosition(QTextCursor.MoveOperation.PreviousCharacter,QTextCursor.MoveMode.KeepAnchor)
+        if char in ",.?;" and (converted or self.mode=="Urdu phonetic" or URDU_TOKEN.fullmatch(previous.selectedText())):
+            char=key_for("Urdu phonetic",char)
+        if char=="\n":
+            cursor=self.textCursor();cursor.insertBlock(cursor.blockFormat(),cursor.charFormat());self.setTextCursor(cursor)
+        else:self.insertPlainText(char)
+        c.endEditBlock()
 
     def keyPressEvent(self,event):
         modifiers=event.modifiers()
         if modifiers & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.MetaModifier|Qt.KeyboardModifier.AltModifier):
             return super().keyPressEvent(event)
         char=event.text()
-        if self.mode=="Roman Urdu" and (char in (" ",",",".","?",";",":","\n","\r") or event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter)):
-            self.convert_roman()
-            if char in ",.?;" and char:
-                self.insertPlainText(key_for("Urdu phonetic",char)); return
+        if self.mode=="Roman Urdu":
+            if event.key()==Qt.Key.Key_Tab and self.convert_roman(remember=True,explicit=True):
+                self.insertPlainText(" ");return
+            if char in (" ",",",".","?",";",":","!","\n","\r") or event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter):
+                self.insert_boundary("\n" if event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter) else char);return
+        if self.mode=="Urdu phonetic" and (char in (" ",",",".","?",";",":","!","\r","\n") or event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter)):
+            self.insert_boundary("\n" if event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter) else char);return
         if self.mode in ("Urdu phonetic","Arabic") and len(char)==1:
             mapped=key_for(self.mode,char)
             if mapped != char:
-                # Insert Unicode text; Qt shapes contextual ligatures and bidi runs.
                 self.insertPlainText(mapped); return
         super().keyPressEvent(event)
+
+    def proofread(self,engine):
+        self.spell_issues=[];underlines=[]
+        if self.proof_enabled and engine and self.mode!="Arabic":
+            block=self.document().begin()
+            while block.isValid() and len(self.spell_issues)<1000:
+                text=block.text()
+                for issue in engine.issues(text):
+                    # Qt cursor positions use UTF-16 code units, not Python
+                    # code-point offsets (emoji elsewhere must not shift marks).
+                    start=block.position()+len(text[:issue.start].encode("utf-16-le"))//2
+                    end=block.position()+len(text[:issue.end].encode("utf-16-le"))//2
+                    c=QTextCursor(self.document());c.setPosition(start);c.setPosition(end,QTextCursor.MoveMode.KeepAnchor)
+                    self.spell_issues.append((start,end,issue.word))
+                    selection=QTextEdit.ExtraSelection();selection.cursor=c
+                    selection.format.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
+                    selection.format.setUnderlineColor(QColor("#d83f50"));underlines.append(selection)
+                    if len(self.spell_issues)>=1000:break
+                block=block.next()
+        self.setExtraSelections(underlines)
+        return self.spell_issues
+
+    def issue_at(self,position):
+        # Recompute only after document edits have been processed by the
+        # debounce timer; validate stale positions before making a replacement.
+        for start,end,word in self.spell_issues:
+            if start<=position<=end:return start,end,word
+        return None
+
+    def issue_cursor(self,issue):
+        if not issue:return None
+        start,end,word=issue
+        if end>=self.document().characterCount():return None
+        c=QTextCursor(self.document());c.setPosition(start);c.setPosition(end,QTextCursor.MoveMode.KeepAnchor)
+        return c if c.selectedText()==word else None
+
+    def replace_issue(self,issue,value):
+        c=self.issue_cursor(issue)
+        if c is None:return False
+        c.insertText(value);self.setTextCursor(c);self.proof_refresh.emit();return True
+
+    def dictionary_action(self,word,add):
+        engine=self.engine_provider()
+        if engine:
+            if add:engine.learn(word)
+            else:engine.ignored.add(normalise_urdu(word))
+        self.preferences_changed.emit();self.proof_refresh.emit()
+
+    def contextMenuEvent(self,event):
+        menu=self.createStandardContextMenu()
+        pos=self.cursorForPosition(event.pos()).position()
+        issue=self.issue_at(pos)
+        if issue and self.issue_cursor(issue) is not None and (engine:=self.engine_provider()):
+            proof=QMenu("Urdu spelling — "+issue[2],menu)
+            suggestions=engine.suggest(issue[2])
+            for value in suggestions:
+                a=proof.addAction(value);a.triggered.connect(lambda checked=False,v=value,i=issue:self.replace_issue(i,v))
+            if not suggestions:proof.addAction("No close suggestion").setEnabled(False)
+            proof.addSeparator()
+            proof.addAction("Add to personal dictionary",lambda:self.dictionary_action(issue[2],True))
+            proof.addAction("Ignore this spelling (session)",lambda:self.dictionary_action(issue[2],False))
+            menu.insertMenu(menu.actions()[0] if menu.actions() else None,proof)
+        menu.exec(event.globalPos());menu.deleteLater()
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings=QSettings()
-        self.mode=self.settings.value("input","Urdu phonetic")
-        if self.mode not in MODES: self.mode=MODES[0]
+        self.mode=self.settings.value("input","Roman Urdu")
+        # Upgrade the previous default once; users who intentionally select
+        # phonetic input after this upgrade keep their choice.
+        if not self.settings.value("word_input_v3",False,type=bool):
+            if self.mode=="Urdu phonetic":self.mode="Roman Urdu"
+            self.settings.setValue("input",self.mode);self.settings.setValue("word_input_v3",True)
+        if self.mode not in MODES:self.mode="Roman Urdu"
+        self.proof_enabled=self.settings.value("urdu_proofing",True,type=bool)
+        self.auto_correct=self.settings.value("urdu_auto_correct",False,type=bool)
+        self.engine=None
+        self._engine_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="urdu-language")
+        self._engine_future=self._engine_pool.submit(language)
+        self.lexicon=self.settings.value("roman_dictionary",{})
+        if not isinstance(self.lexicon,dict):self.lexicon={}
+        self.proof_timer=QTimer(self);self.proof_timer.setSingleShot(True);self.proof_timer.timeout.connect(self.refresh_proofing)
+        self.engine_timer=QTimer(self);self.engine_timer.setInterval(100);self.engine_timer.timeout.connect(self.poll_language);self.engine_timer.start()
+        self.active_issue=None
         self.font_name=self.settings.value("font",FONT_NAME)
         self.font_size=int(self.settings.value("font_size",20))
         self.theme=self.settings.value("theme","Dark")
@@ -194,16 +335,11 @@ class MainWindow(QMainWindow):
         self.make_format_toolbar()
         self.status=QLabel("")
         self.statusBar().addWidget(self.status,1)
-        self.roman_hint=QComboBox();self.roman_hint.setToolTip("Choose a Roman Urdu word suggestion, or press Space for the first option.");self.roman_hint.hide()
-        self.roman_hint.activated.connect(self.choose_roman)
-        self.statusBar().addPermanentWidget(self.roman_hint)
         self.fit_button=QPushButton("Fit width");self.fit_button.clicked.connect(self.fit_width)
         self.statusBar().addPermanentWidget(self.fit_button)
         self.zoom_slider=QSlider(Qt.Orientation.Horizontal);self.zoom_slider.setRange(25,250);self.zoom_slider.setValue(100);self.zoom_slider.setFixedWidth(116)
         self.zoom_slider.valueChanged.connect(self.set_zoom);self.statusBar().addPermanentWidget(self.zoom_slider)
         self.zoom_label=QLabel("Fit");self.zoom_label.setFixedWidth(52);self.statusBar().addPermanentWidget(self.zoom_label)
-        self.lexicon=self.settings.value("roman_dictionary",{})
-        if not isinstance(self.lexicon,dict):self.lexicon={}
         self.apply_theme()
         self.new_document()
         self.timer=QTimer(self)
@@ -217,12 +353,14 @@ class MainWindow(QMainWindow):
 
     def make_header(self):
         bar=QWidget(); bar.setObjectName("header")
-        layout=QHBoxLayout(bar); layout.setContentsMargins(18,12,18,12)
-        icon=QLabel(); icon.setPixmap(QPixmap(str(ASSETS/"icon.png")).scaled(40,40,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); layout.addWidget(icon)
-        title=QLabel("NexaPage"); title.setStyleSheet("font-size:23px;font-weight:700;"); layout.addWidget(title)
-        label=QLabel("Publishing"); label.setObjectName("muted"); layout.addWidget(label)
+        layout=QHBoxLayout(bar); layout.setContentsMargins(20,12,20,12);layout.setSpacing(10)
+        icon=QLabel(); icon.setPixmap(QPixmap(str(ASSETS/"icon.png")).scaled(44,44,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); layout.addWidget(icon)
+        title=QLabel("NexaPage"); title.setObjectName("brand"); layout.addWidget(title)
+        label=QLabel("Publishing studio"); label.setObjectName("muted"); layout.addWidget(label)
         layout.addStretch()
-        self.mode_combo=QComboBox(); self.mode_combo.addItems(MODES); self.mode_combo.setCurrentText(self.mode)
+        input_label=QLabel("Input");input_label.setObjectName("muted");layout.addWidget(input_label)
+        self.mode_combo=QComboBox(); self.mode_combo.addItems(MODES); self.mode_combo.setCurrentText(self.mode);self.mode_combo.setMinimumWidth(150)
+        self.mode_combo.setToolTip("Roman Urdu: type English-letter words. Urdu phonetic: map individual keys. System / English: native typing.")
         self.mode_combo.currentTextChanged.connect(self.change_mode)
         layout.addWidget(self.mode_combo)
         self.keyboard_button=QPushButton("⌨  Keyboard"); self.keyboard_button.setCheckable(True)
@@ -277,6 +415,11 @@ class MainWindow(QMainWindow):
         self.action(view,"Toggle navigation",lambda:self.nav.setVisible(not self.nav.isVisible()))
         self.action(view,"Toggle properties",lambda:self.inspector.setVisible(not self.inspector.isVisible()))
         self.action(edit,"Roman Urdu dictionary…",self.edit_dictionary)
+        review=self.menuBar().addMenu("&Review")
+        self.action(review,"Review Urdu spelling",self.show_proofing)
+        self.action(review,"Toggle Urdu spelling",self.toggle_proofing)
+        self.action(review,"Convert selected Roman Urdu",self.convert_selection)
+        self.action(review,"Personal spelling dictionary…",self.manage_words)
         help=self.menuBar().addMenu("&Help")
         self.action(help,"Settings",self.show_settings); self.action(help,"About NexaPage",self.show_about)
 
@@ -287,18 +430,25 @@ class MainWindow(QMainWindow):
         return b
 
     def make_format_toolbar(self):
-        self.ribbon=QTabWidget();self.ribbon.setDocumentMode(True)
+        self.ribbon=QTabWidget();self.ribbon.setDocumentMode(True);self.ribbon_icons=[]
         self.root.insertWidget(1,self.ribbon)
         def tab(name):
-            w=QFrame();w.setObjectName("ribbon");layout=QHBoxLayout(w);layout.setContentsMargins(14,9,14,9);layout.setSpacing(13)
+            w=QFrame();w.setObjectName("ribbon");layout=QHBoxLayout(w);layout.setContentsMargins(15,10,15,9);layout.setSpacing(12)
             self.ribbon.addTab(w,name);return layout
         def group(parent,label):
+            if parent.count():
+                separator=QFrame();separator.setFrameShape(QFrame.Shape.VLine);separator.setStyleSheet("color:#3a4b65;");parent.addWidget(separator)
             box=QWidget();l=QVBoxLayout(box);l.setContentsMargins(0,0,0,0);l.setSpacing(5)
             row=QHBoxLayout();row.setSpacing(5);l.addLayout(row)
             caption=QLabel(label);caption.setObjectName("muted");caption.setAlignment(ALIGN.AlignCenter);l.addWidget(caption)
             parent.addWidget(box);return row
         def buttons(row, items):
-            for name,cb,tip in items:row.addWidget(self.button(name,cb,tip))
+            for name,cb,tip in items:
+                b=self.button(name,cb,tip,primary=name=="Save")
+                i=ribbon_icon(name,self.theme=="Dark")
+                if not i.isNull():b.setIcon(i);b.setIconSize(QSize(18,18));self.ribbon_icons.append((b,name))
+                if name in ("Right","Center","Left","Justify") and not i.isNull():b.setText("");b.setAccessibleName(name)
+                row.addWidget(b)
         home=tab("Home")
         file=group(home,"Document")
         buttons(file,[("New",self.new_document,"New document"),("Templates",self.new_template,"Create an editable document from a template"),("Open",self.open_file,"Open a document"),("Save",self.save_current,"Save document"),("PDF",self.export_pdf,"Export PDF")])
@@ -330,6 +480,12 @@ class MainWindow(QMainWindow):
         buttons(paper,[("Page setup…",self.page_setup,"Paper and margins"),("Portrait",lambda:self.set_orientation(False),"Portrait orientation"),("Landscape",lambda:self.set_orientation(True),"Landscape orientation")])
         para=group(layout,"Paragraph")
         buttons(para,[("Justify",lambda:self.align(ALIGN.AlignJustify),"Justify paragraph"),("Line spacing…",self.line_spacing,"Set paragraph line spacing"),("Text colour",self.text_color,"Text colour"),("Highlight",lambda:self.text_color(True),"Highlight text")]);layout.addStretch()
+        review=tab("Review")
+        text=group(review,"Roman Urdu")
+        buttons(text,[("Convert selection",self.convert_selection,"Convert confident Roman Urdu words in the selected text"),("Roman dictionary",self.edit_dictionary,"Customize a Roman Urdu spelling")])
+        spelling=group(review,"Proofing")
+        buttons(spelling,[("Check spelling",self.show_proofing,"Review possible Urdu misspellings"),("Toggle spelling",self.toggle_proofing,"Enable or disable live underlines"),("Personal dictionary",self.manage_words,"Manage accepted Urdu words")])
+        review.addStretch()
         view=tab("View")
         panels=group(view,"Workspace")
         buttons(panels,[("Navigation",lambda:self.nav.setVisible(not self.nav.isVisible()),"Show or hide navigation"),("Properties",lambda:self.inspector.setVisible(not self.inspector.isVisible()),"Show or hide properties"),("Rulers",self.toggle_rulers,"Show or hide rulers"),("Fit width",self.fit_width,"Fit paper to workspace"),("100%",lambda:self.set_zoom(100),"Actual size"),
@@ -338,16 +494,43 @@ class MainWindow(QMainWindow):
     def make_workspace(self):
         self.splitter=QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        self.nav=QWidget();self.nav.setObjectName("sidebar");self.nav.setMinimumWidth(186);self.nav.setMaximumWidth(290)
+        self.nav=QWidget();self.nav.setObjectName("sidebar");self.nav.setMinimumWidth(207);self.nav.setMaximumWidth(310)
         nav=QVBoxLayout(self.nav);nav.setContentsMargins(14,16,12,12);nav.setSpacing(10)
-        title=QLabel("Navigation");title.setObjectName("panelTitle");nav.addWidget(title)
+        title=QLabel("Workspace");title.setObjectName("panelTitle");nav.addWidget(title)
+        self.nav_tabs=QTabWidget();self.nav_tabs.setDocumentMode(True);self.nav_tabs.setElideMode(Qt.TextElideMode.ElideRight);nav.addWidget(self.nav_tabs,1)
+        outline_page=QWidget();outline_page.setObjectName("sidebar");self.nav_tabs.addTab(outline_page,"Navigate")
+        nav=QVBoxLayout(outline_page);nav.setContentsMargins(0,9,0,0);nav.setSpacing(8)
         self.search=QLineEdit();self.search.setPlaceholderText("Find in document");self.search.textChanged.connect(self.refresh_search);self.search.returnPressed.connect(self.find_next);nav.addWidget(self.search)
         row=QHBoxLayout();row.addWidget(self.button("↑",lambda:self.find_next(True),"Previous match"));row.addWidget(self.button("↓",self.find_next,"Next match"));self.find_count=QLabel("");self.find_count.setObjectName("muted");row.addWidget(self.find_count,1);nav.addLayout(row)
         nav.addWidget(self.button("Replace…",self.find_dialog,"Find and replace"))
         label=QLabel("Document outline");label.setObjectName("panelTitle");nav.addWidget(label)
         self.outline=QListWidget();self.outline.itemClicked.connect(self.jump_outline);nav.addWidget(self.outline,1)
         self.outline_help=QLabel("Apply a heading style to add it here.");self.outline_help.setObjectName("muted");self.outline_help.setWordWrap(True);nav.addWidget(self.outline_help)
-        self.splitter.addWidget(self.nav);self.splitter.addWidget(self.tabs)
+        proof_page=QWidget();proof_page.setObjectName("sidebar");self.nav_tabs.addTab(proof_page,"Proofing")
+        proof=QVBoxLayout(proof_page);proof.setContentsMargins(0,9,0,0);proof.setSpacing(8)
+        self.proof_check=QCheckBox("Live Urdu spelling");self.proof_check.setChecked(self.proof_enabled);self.proof_check.toggled.connect(self.set_proofing);proof.addWidget(self.proof_check)
+        self.autocorrect_check=QCheckBox("Auto-correct common typos");self.autocorrect_check.setChecked(self.auto_correct);self.autocorrect_check.toggled.connect(self.set_autocorrect);proof.addWidget(self.autocorrect_check)
+        self.proof_summary=QLabel("Preparing dictionary…");self.proof_summary.setObjectName("muted");self.proof_summary.setWordWrap(True);proof.addWidget(self.proof_summary)
+        self.issue_list=QListWidget();self.issue_list.setObjectName("issueList");self.issue_list.setFont(QFont("Noto Naskh Arabic",13));self.issue_list.itemClicked.connect(self.select_issue);proof.addWidget(self.issue_list,1)
+        self.issue_word=QLabel("Select a word to review");self.issue_word.setWordWrap(True);self.issue_word.setObjectName("panelTitle");proof.addWidget(self.issue_word)
+        self.correction_box=QComboBox();self.correction_box.setFont(QFont("Noto Naskh Arabic",13));self.correction_box.setMinimumHeight(34);proof.addWidget(self.correction_box)
+        self.replace_word_button=self.button("Replace word",self.replace_spelling,primary=True);proof.addWidget(self.replace_word_button)
+        self.ignore_word_button=self.button("Ignore",lambda:self.accept_spelling(False));self.add_word_button=self.button("Add word",lambda:self.accept_spelling(True))
+        row=QHBoxLayout();row.addWidget(self.ignore_word_button);row.addWidget(self.add_word_button);proof.addLayout(row)
+        self.replace_word_button.setEnabled(False);self.ignore_word_button.setEnabled(False);self.add_word_button.setEnabled(False)
+        self.splitter.addWidget(self.nav)
+        middle=QWidget();middle.setObjectName("chrome")
+        mid=QVBoxLayout(middle);mid.setContentsMargins(0,0,0,0);mid.setSpacing(0)
+        self.suggestion_bar=QWidget();self.suggestion_bar.setObjectName("suggestions")
+        sugg=QHBoxLayout(self.suggestion_bar);sugg.setContentsMargins(12,5,10,5);sugg.setSpacing(6)
+        self.suggest_label=QLabel("Roman Urdu");self.suggest_label.setObjectName("languageLabel");sugg.addWidget(self.suggest_label)
+        self.suggest_info=QLabel("Type a Roman Urdu word");self.suggest_info.setObjectName("muted");sugg.addWidget(self.suggest_info)
+        self.suggest_buttons=[]
+        for i in range(4):
+            b=self.button("",lambda checked=False,n=i:self.pick_candidate(n));b.setObjectName("bestCandidate" if i==0 else "candidate");b.setFont(QFont("Noto Naskh Arabic",13));b.setMinimumHeight(35);b.hide();self.suggest_buttons.append(b);sugg.addWidget(b)
+        sugg.addStretch(1)
+        self.keep_button=self.button("Keep English",self.keep_roman,"Keep this word as Latin text and insert a space");self.keep_button.hide();sugg.addWidget(self.keep_button)
+        mid.addWidget(self.suggestion_bar);mid.addWidget(self.tabs,1);self.splitter.addWidget(middle)
         self.inspector=QScrollArea();self.inspector.setWidgetResizable(True);self.inspector.setFrameShape(QFrame.Shape.NoFrame);self.inspector.setMinimumWidth(225);self.inspector.setMaximumWidth(320)
         properties=QWidget();properties.setObjectName("sidebar");self.inspector.setWidget(properties)
         ins=QVBoxLayout(properties);ins.setContentsMargins(15,16,15,12);ins.setSpacing(9)
@@ -356,7 +539,8 @@ class MainWindow(QMainWindow):
         self.style_box=QComboBox();self.style_box.addItems(["Normal","Title","Heading 1","Heading 2","Heading 3"]);self.style_box.activated.connect(self.apply_style);ins.addWidget(self.style_box)
         self.spacing_box=QComboBox();self.spacing_box.addItems(["100% · Natural","120%","140%","160%","200%"]);self.spacing_box.activated.connect(lambda i:self.set_spacing([100,120,140,160,200][i]));ins.addWidget(self.spacing_box)
         row=QHBoxLayout();row.addWidget(self.button("Colour",self.text_color));row.addWidget(self.button("Highlight",lambda:self.text_color(True)));ins.addLayout(row)
-        title=QLabel("Page layout");title.setObjectName("panelTitle");ins.addSpacing(12);ins.addWidget(title)
+        title=QLabel("Page layout");title.setObjectName("panelTitle");ins.addSpacing(10);ins.addWidget(title)
+        self.paper_preview=PaperPreview();ins.addWidget(self.paper_preview)
         self.paper_combo=QComboBox();self.paper_combo.addItems(PAGE_SIZES)
         self.orientation_combo=QComboBox();self.orientation_combo.addItems(["Portrait","Landscape"])
         form=QFormLayout();form.setSpacing(8)
@@ -370,8 +554,109 @@ class MainWindow(QMainWindow):
         title=QLabel("View");title.setObjectName("panelTitle");ins.addSpacing(12);ins.addWidget(title)
         ins.addWidget(self.button("Fit to width",self.fit_width));ins.addWidget(self.button("Toggle rulers",self.toggle_rulers))
         ins.addStretch(1)
-        self.splitter.addWidget(self.inspector);self.splitter.setStretchFactor(1,1);self.splitter.setSizes([211,975,255])
+        self.splitter.addWidget(self.inspector);self.splitter.setStretchFactor(1,1);self.splitter.setSizes([232,953,255])
         self.root.addWidget(self.splitter,1)
+
+    def poll_language(self):
+        if not self._engine_future.done():return
+        self.engine_timer.stop()
+        try:self.engine=self._engine_future.result()
+        except Exception as e:
+            self.proof_summary.setText("Dictionary unavailable: "+str(e));return
+        personal=self.settings.value("urdu_personal_words",[],type=list)
+        for word in personal:self.engine.learn(word)
+        self.update_status();self.refresh_proofing()
+
+    def save_language_preferences(self):
+        self.settings.setValue("roman_dictionary",self.lexicon)
+        if self.engine:self.settings.setValue("urdu_personal_words",sorted(self.engine.user_words))
+
+    def set_proofing(self,on):
+        self.proof_enabled=on;self.settings.setValue("urdu_proofing",on)
+        if self.proof_check.isChecked()!=on:self.proof_check.setChecked(on)
+        for i in range(self.tabs.count()):
+            ed=self.tabs.widget(i).editor;ed.proof_enabled=on
+            if not on:ed.proofread(None)
+        self.refresh_proofing()
+
+    def set_autocorrect(self,on):
+        self.auto_correct=on;self.settings.setValue("urdu_auto_correct",on)
+        if self.autocorrect_check.isChecked()!=on:self.autocorrect_check.setChecked(on)
+        for i in range(self.tabs.count()):self.tabs.widget(i).editor.auto_correct=on
+
+    def toggle_proofing(self):
+        self.set_proofing(not self.proof_enabled)
+
+    def show_proofing(self):
+        self.nav.show();self.nav_tabs.setCurrentIndex(1)
+        if not self.proof_enabled:self.set_proofing(True)
+        self.refresh_proofing()
+
+    def refresh_proofing(self):
+        ed=self.editor()
+        if not ed or not hasattr(self,"issue_list"):return
+        # Preserve a selected issue only while it still exists.
+        old=self.active_issue;issues=ed.proofread(self.engine)
+        self.issue_list.clear()
+        self.active_issue=None;self.correction_box.clear()
+        self.issue_word.setText("Select a word to review")
+        self.replace_word_button.setEnabled(False);self.ignore_word_button.setEnabled(False);self.add_word_button.setEnabled(False)
+        if not self.engine:self.proof_summary.setText("Preparing Urdu dictionary…");return
+        if not self.proof_enabled:self.proof_summary.setText("Spelling check is off");return
+        if ed.mode=="Arabic":self.proof_summary.setText("Urdu spelling is paused in Arabic mode");return
+        self.proof_summary.setText(f"{len(issues):,}{'+' if len(issues)>=1000 else ''} possible spelling {'issue' if len(issues)==1 else 'issues'}" if issues else "No possible spelling issues")
+        for issue in issues:
+            item=QListWidgetItem(issue[2]);item.setTextAlignment(ALIGN.AlignRight|ALIGN.AlignVCenter);item.setData(Qt.ItemDataRole.UserRole,list(issue));self.issue_list.addItem(item)
+            if old==issue:self.issue_list.setCurrentItem(item)
+
+    def select_issue(self,item):
+        ed=self.editor()
+        if not ed or not self.engine:return
+        issue=tuple(item.data(Qt.ItemDataRole.UserRole));c=ed.issue_cursor(issue)
+        if c is None:self.refresh_proofing();return
+        self.active_issue=issue
+        ed.setTextCursor(c);ed.setFocus();self.current_canvas().reveal_cursor()
+        self.issue_word.setText(issue[2])
+        suggestions=self.engine.suggest(issue[2]);self.correction_box.clear();self.correction_box.addItems(suggestions)
+        self.replace_word_button.setEnabled(bool(suggestions));self.ignore_word_button.setEnabled(True);self.add_word_button.setEnabled(True)
+        if not suggestions:self.issue_word.setText(issue[2]+" · No close suggestion")
+
+    def replace_spelling(self):
+        if self.active_issue and self.editor():
+            self.editor().replace_issue(self.active_issue,self.correction_box.currentText());self.refresh_proofing()
+
+    def accept_spelling(self,add):
+        if self.active_issue and self.editor():
+            self.editor().dictionary_action(self.active_issue[2],add);self.refresh_proofing()
+
+    def manage_words(self):
+        if not self.engine:return
+        d=QDialog(self);d.setWindowTitle("Personal Urdu spelling dictionary");d.resize(450,460)
+        l=QVBoxLayout(d);l.addWidget(QLabel("One accepted Urdu word per line. Stored only on this device."))
+        t=QTextEdit();t.setFont(QFont("Noto Naskh Arabic",15));t.setPlainText("\n".join(sorted(self.engine.user_words)));l.addWidget(t)
+        b=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel);b.accepted.connect(d.accept);b.rejected.connect(d.reject);l.addWidget(b)
+        if d.exec():
+            self.engine.user_words.clear()
+            for w in t.toPlainText().splitlines():self.engine.learn(w.strip())
+            self.save_language_preferences();self.refresh_proofing()
+
+    def convert_selection(self):
+        if not (ed:=self.editor()):return
+        c=ed.textCursor()
+        if not c.hasSelection():self.statusBar().showMessage("Select Roman Urdu text first.",4000);return
+        if not self.engine:self.statusBar().showMessage("Urdu dictionary is preparing.",3000);return
+        original=c.selectedText().replace("\u2029","\n")
+        converted=self.engine.convert_text(original,self.lexicon)
+        if converted==original:self.statusBar().showMessage("No confident Roman Urdu words found.",4000);return
+        c.insertText(converted);ed.setTextCursor(c);ed.setFocus()
+
+    def pick_candidate(self,i):
+        if (ed:=self.editor()) and i<len(self.visible_candidates):
+            ed.convert_roman(self.visible_candidates[i],remember=True,explicit=True);ed.insertPlainText(" ");ed.setFocus()
+
+    def keep_roman(self):
+        if ed:=self.editor():
+            ed.insertPlainText(" ");ed.setFocus()
 
     def current_canvas(self):
         return self.tabs.currentWidget()
@@ -445,7 +730,7 @@ class MainWindow(QMainWindow):
         for widget,v in zip(self.margin_boxes,(t,b,l,r)):widget.setValue(round(v))
         w,h=PAPER_MM[p.size]
         if p.landscape:w,h=h,w
-        self.page_dimensions.setText(f"{w:g} × {h:g} mm")
+        self.page_dimensions.setText(f"{w:g} × {h:g} mm");self.paper_preview.update_page(p,self.theme=="Dark")
         c=self.current_canvas()
         if hasattr(self,"zoom_label"):
             self.zoom_label.setText("Fit" if c.fit else f"{round(c.zoom*100)}%")
@@ -483,8 +768,32 @@ class MainWindow(QMainWindow):
 
     def new_template(self):
         names=["Urdu article","Urdu letter","English report"]
-        name,ok=QInputDialog.getItem(self,"New from template","Document type",names,0,False)
-        if not ok:return
+        d=QDialog(self);d.setWindowTitle("NexaPage — Templates");d.resize(790,440)
+        l=QVBoxLayout(d);l.setContentsMargins(24,23,24,20);l.setSpacing(16)
+        title=QLabel("Create a document");title.setObjectName("brand");l.addWidget(title)
+        grid=QHBoxLayout();grid.setSpacing(13);l.addLayout(grid,1)
+        samples=[
+            ("اردو مضمون","علم و ادب کی دنیا","اپنی تحریر یہاں شروع کریں۔"),
+            ("خط","محترم جناب،","خیر اندیش،\nنام: __________"),
+            ("Report","Overview","Introduction\nFindings\nConclusion")
+        ]
+        chosen=[]
+        def select(name):chosen.append(name);d.accept()
+        for name,sample in zip(names,samples):
+            card=QFrame();card.setObjectName("templateCard");row=QVBoxLayout(card);row.setContentsMargins(13,13,13,13);row.setSpacing(10)
+            paper=QWidget();paper.setStyleSheet("background:#fffefa;border-radius:5px;")
+            page=QVBoxLayout(paper);page.setContentsMargins(13,16,13,14);page.setSpacing(7)
+            is_urdu=name!="English report";align=(ALIGN.AlignRight if is_urdu else ALIGN.AlignLeft)|ALIGN.AlignAbsolute
+            for i,line in enumerate(sample):
+                label=QLabel(line);label.setWordWrap(True);label.setAlignment(align|ALIGN.AlignVCenter)
+                label.setFont(QFont("Noto Nastaliq Urdu" if is_urdu else "Arial",16 if i==0 else 12,QFont.Weight.Bold if i==0 else QFont.Weight.Normal));label.setStyleSheet("color:#203954;border:0;")
+                page.addWidget(label)
+            page.addStretch();paper.setMinimumHeight(218);row.addWidget(paper,1)
+            caption=QLabel(name);caption.setObjectName("panelTitle");row.addWidget(caption)
+            row.addWidget(self.button("Create",lambda checked=False,n=name:select(n),primary=True));grid.addWidget(card,1)
+        close=QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel);close.rejected.connect(d.reject);l.addWidget(close)
+        if not d.exec() or not chosen:return
+        name=chosen[0]
         if name==names[0]:
             paragraphs=[("عنوان",1,32),("ذیلی عنوان",2,24),("اپنی تحریر یہاں شروع کریں۔",0,20)]
         elif name==names[1]:
@@ -492,6 +801,7 @@ class MainWindow(QMainWindow):
         else:
             paragraphs=[("Report title",1,30),("Overview",2,22),("Write your introduction here.",0,14),("Findings",2,22),("Write your findings here.",0,14)]
         ed=self.new_document()
+        self.mode_combo.setCurrentText("System / English" if name==names[2] else self.mode if self.mode in ("Roman Urdu","Urdu phonetic") else "Roman Urdu")
         c=ed.textCursor()
         for i,(content,level,size) in enumerate(paragraphs):
             b=QTextBlockFormat();b.setHeadingLevel(level);b.setLayoutDirection(LTR if name==names[2] else RTL)
@@ -533,21 +843,27 @@ class MainWindow(QMainWindow):
         if ed:=self.editor():
             if c=="BACK":ed.textCursor().deletePreviousChar()
             else:
-                if ed.mode=="Roman Urdu" and c in (" ","\n",",",".","?"):ed.convert_roman()
-                ed.insertPlainText(c)
+                if ed.mode in ("Roman Urdu","Urdu phonetic") and c in (" ","\n",",",".","?",";"):ed.insert_boundary(c)
+                else:ed.insertPlainText(c)
             ed.setFocus()
 
     def change_mode(self,mode):
         self.mode=mode; self.settings.setValue("input",mode)
         if ed:=self.editor():
             ed.mode=mode
-            if not ed.toPlainText(): ed.apply_direction(LTR if mode==MODES[0] else RTL)
-        self.rebuild_keyboard(); self.update_status()
+            if not ed.toPlainText():
+                modified=ed.document().isModified();ed.apply_direction(LTR if mode==MODES[0] else RTL);ed.document().setModified(modified)
+        self.rebuild_keyboard(); self.update_status();self.proof_timer.start(50)
 
     def new_document(self, checked=False, html=None, page=None, path=None):
         direction=LTR if self.mode==MODES[0] else RTL
         ed=Editor(self.mode,self.font_name,self.font_size,direction)
         ed.lexicon=self.lexicon
+        ed.engine_provider=lambda:self.engine
+        ed.proof_enabled=self.proof_enabled
+        ed.auto_correct=self.auto_correct
+        ed.preferences_changed.connect(self.save_language_preferences)
+        ed.proof_refresh.connect(self.refresh_proofing)
         if page: ed.page=page
         if html is not None: ed.setHtml(html)
         ed.path=path
@@ -565,7 +881,7 @@ class MainWindow(QMainWindow):
         return ed
 
     def document_changed(self):
-        self.refresh_outline();self.refresh_search();self.update_status()
+        self.refresh_outline();self.refresh_search();self.update_status();self.proof_timer.start(260)
 
     def mark_tab(self,ed,changed):
         for i in range(self.tabs.count()):
@@ -580,7 +896,7 @@ class MainWindow(QMainWindow):
             self.mode_combo.blockSignals(True); self.mode_combo.setCurrentText(ed.mode); self.mode_combo.blockSignals(False)
             self.rebuild_keyboard()
             self.setWindowTitle(f"{ed.path.name if ed.path else 'Untitled'} — NexaPage")
-        self.sync_format(); self.update_status(); self.refresh_outline(); self.refresh_search(); self.sync_inspector()
+        self.sync_format(); self.update_status(); self.refresh_outline(); self.refresh_search(); self.sync_inspector();self.proof_timer.start(50)
 
     def sync_format(self):
         ed=self.editor()
@@ -600,18 +916,21 @@ class MainWindow(QMainWindow):
         if not ed or not hasattr(self,"status"): return
         txt=ed.toPlainText()
         self.status.setText(f"{len(txt.split()):,} words    •    {len(txt):,} characters    |    {ed.page.size}    •    {'RTL' if ed.textCursor().blockFormat().layoutDirection()==RTL else 'LTR'}    |    {ed.mode}")
+        roman=ed.mode=="Roman Urdu"
+        self.suggestion_bar.setVisible(roman)
         _,word=ed.roman_word()
-        opts=candidates(word,self.lexicon) if ed.mode=="Roman Urdu" else []
-        self.roman_hint.blockSignals(True);self.roman_hint.clear()
-        if opts:
-            self.roman_hint.addItem("Space / choose…");self.roman_hint.addItems(opts);self.roman_hint.show()
-        else:self.roman_hint.hide()
-        self.roman_hint.blockSignals(False)
+        result=ed.roman_result(word) if roman and word else None
+        self.visible_candidates=list(result.choices[:4]) if result else []
+        self.suggest_label.setText(word if word and roman else "Roman Urdu")
+        if result:
+            self.suggest_info.setText("Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Choose or Tab" if result.choices else "Keep as typed")
+        else:self.suggest_info.setText("Type words in English letters; Space commits known words")
+        for i,b in enumerate(self.suggest_buttons):
+            b.setVisible(i<len(self.visible_candidates))
+            if i<len(self.visible_candidates):
+                b.setText(self.visible_candidates[i]);b.setAccessibleName(self.visible_candidates[i]);b.setToolTip("Choose "+self.visible_candidates[i]+" and remember this spelling")
+        self.keep_button.setVisible(bool(word and roman))
 
-    def choose_roman(self,i):
-        if i>0 and (ed:=self.editor()):
-            option=self.roman_hint.itemText(i);ed.convert_roman(option);ed.setFocus()
-    
     def call_editor(self,method):
         if ed:=self.editor(): getattr(ed,method)(); ed.setFocus()
     
@@ -814,11 +1133,14 @@ class MainWindow(QMainWindow):
         for i in range(self.tabs.count()):
             if not self.guard_close(self.tabs.widget(i).editor):event.ignore();return
         for i in range(self.tabs.count()):self.clear_recovery(self.tabs.widget(i).editor)
+        self.engine_timer.stop();self.proof_timer.stop();self._engine_pool.shutdown(wait=False,cancel_futures=True)
         event.accept()
     
     def apply_theme(self):
         QApplication.instance().setStyleSheet(DARK if self.theme=="Dark" else LIGHT)
         for i in range(self.tabs.count()):self.tabs.widget(i).set_theme(self.theme)
+        for b,name in self.ribbon_icons:b.setIcon(ribbon_icon(name,self.theme=="Dark"))
+        if self.editor():self.paper_preview.update_page(self.editor().page,self.theme=="Dark")
 
     def show_settings(self):
         d=QDialog(self);d.setWindowTitle("NexaPage Settings");d.resize(570,370)
@@ -828,6 +1150,8 @@ class MainWindow(QMainWindow):
         size=QSpinBox();size.setRange(6,144);size.setValue(self.font_size);size.setSuffix(" pt")
         auto=QCheckBox("Save local recovery snapshots every 30 seconds");auto.setChecked(self.auto)
         l.addRow("Appearance",theme);l.addRow("Input method",mode);l.addRow("Default document font",font);l.addRow("Default font size",size);l.addRow("Recovery",auto)
+        proof=QCheckBox("Underline possible Urdu misspellings");proof.setChecked(self.proof_enabled);l.addRow("Urdu proofing",proof)
+        auto_correct=QCheckBox("Correct recognized typos as I type");auto_correct.setChecked(self.auto_correct);l.addRow("Auto-correction",auto_correct)
         import_btn=QPushButton("Import TTF / OTF font…");l.addRow("Fonts",import_btn);notice=QLabel("Imported fonts are copied locally for future sessions. Only import fonts you are licensed to use.");notice.setWordWrap(True);l.addRow(notice)
         def import_font():
             path,_=QFileDialog.getOpenFileName(d,"Import font","","Fonts (*.ttf *.otf)")
@@ -847,7 +1171,7 @@ class MainWindow(QMainWindow):
         if d.exec():
             self.theme=theme.currentText();self.font_name=font.currentFont().family();self.font_size=size.value();self.auto=auto.isChecked()
             for k,v in [("theme",self.theme),("font",self.font_name),("font_size",self.font_size),("autosave",self.auto)]:self.settings.setValue(k,v)
-            self.mode_combo.setCurrentText(mode.currentText());self.apply_theme()
+            self.mode_combo.setCurrentText(mode.currentText());self.set_proofing(proof.isChecked());self.set_autocorrect(auto_correct.isChecked());self.apply_theme()
     
     def show_about(self):
         d=QDialog(self);d.setWindowTitle("About NexaPage");d.resize(550,610)
@@ -864,7 +1188,7 @@ class MainWindow(QMainWindow):
         info=f"NexaPage {__version__}\nQt {qVersion()} · PySide6\n{platform.system()} {platform.release()} ({platform.machine()})\nPython {platform.python_version()}"
         box=QLabel(info);box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse);box.setStyleSheet("border:1px solid #657984;border-radius:8px;padding:14px;font-family:monospace;");l.addWidget(box)
         copy=QPushButton("Copy version info");copy.clicked.connect(lambda:QApplication.clipboard().setText(info));l.addWidget(copy)
-        legal=QLabel(f"© {date.today().year} {PUBLISHER}\nFree and open source under the MIT License.\nIncludes Qt, PySide6 and Noto fonts under separate licenses.")
+        legal=QLabel(f"© {date.today().year} {PUBLISHER}\nFree and open source under the MIT License.\nIncludes Qt, PySide6, Noto fonts and separately licensed Urdu language data.")
         legal.setWordWrap(True);legal.setAlignment(ALIGN.AlignCenter);legal.setObjectName("muted");l.addWidget(legal)
         close=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);close.rejected.connect(d.reject);l.addWidget(close);d.exec()
 
@@ -872,7 +1196,7 @@ class MainWindow(QMainWindow):
         d=QDialog(self);d.setWindowTitle("Licenses");d.resize(720,550)
         l=QVBoxLayout(d);t=QTextEdit();t.setReadOnly(True)
         license_path=ASSETS/"LICENSE.txt"
-        t.setPlainText("NEXAPAGE — MIT\n\n"+license_path.read_text(encoding="utf-8")+"\n\n"+(ASSETS/"THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")+"\n\nBUNDLED NOTO FONTS\n"+(ASSETS/"fonts"/"LICENSE.txt").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"licenses"/"LGPL-3.0.txt").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"licenses"/"GPL-3.0.txt").read_text(encoding="utf-8"));l.addWidget(t)
+        t.setPlainText("NEXAPAGE — MIT\n\n"+license_path.read_text(encoding="utf-8")+"\n\n"+(ASSETS/"THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")+"\n\nBUNDLED NOTO FONTS\n"+(ASSETS/"fonts"/"LICENSE.txt").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"licenses"/"LGPL-3.0.txt").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"licenses"/"GPL-3.0.txt").read_text(encoding="utf-8"));t.append("\n\nURDU LANGUAGE DATA\n"+(ASSETS/"language"/"NOTICE.md").read_text(encoding="utf-8")+"\n\n"+(ASSETS/"language"/"LGPL-2.1.txt").read_text(encoding="utf-8"));l.addWidget(t)
         b=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);b.rejected.connect(d.reject);l.addWidget(b);d.exec()
 
 def load_fonts():

@@ -36,6 +36,7 @@ class WorkspaceTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_native_canvas_input_and_zoom(self):
+        self.window.mode_combo.setCurrentText("Urdu phonetic")
         c=self.window.current_canvas()
         self.assertFalse(self.ed.document().isModified())
         c.scroll_to_top()

@@ -94,6 +94,9 @@ class PageCanvas(QWidget):
         self.editor.document().setDocumentMargin(2)
         self.editor.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.paper_layout.addWidget(editor)
+        self.shadows=[]
+        for spread,alpha in ((10,10),(7,16),(4,23),(2,28)):
+            shadow=self.scene.addRect(QRectF(),QPen(Qt.PenStyle.NoPen),QColor(0,0,0,alpha));shadow.setZValue(-spread);self.shadows.append((spread,shadow))
         self.proxy = self.scene.addWidget(self.paper)
         self.horizontal = Ruler(self)
         self.vertical = Ruler(self, True)
@@ -135,6 +138,8 @@ class PageCanvas(QWidget):
         height=max(self.sheet_h-t-b,round(self.editor.document().size().height())+12)
         if self.editor.height()!=height: self.editor.setFixedHeight(height)
         self.paper.setFixedSize(self.sheet_w,height+t+b)
+        for spread,shadow in self.shadows:
+            shadow.setRect(QRectF(-spread/2,3,self.sheet_w+spread,height+t+b+spread))
         self.scene.setSceneRect(QRectF(-22,-22,self.sheet_w+44,height+t+b+44))
         self.update_rulers()
 

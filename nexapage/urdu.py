@@ -1,0 +1,457 @@
+"""Offline Roman Urdu input and dictionary-based proofreading.
+
+No document text is transmitted. The separate lexical resources and their
+licenses are documented in assets/language/NOTICE.md.
+"""
+from __future__ import annotations
+from collections import defaultdict
+from dataclasses import dataclass
+from functools import lru_cache
+import gzip
+import json
+import math
+from pathlib import Path
+import re
+import unicodedata
+
+from .keyboard import ROMAN
+
+ASSETS = Path(__file__).parent / "assets" / "language"
+LETTERS = r"\u0621-\u063a\u0641-\u064a\u066e-\u066f\u0671-\u06d3\u06d5\u06ee-\u06ef\u06fa-\u06fc"
+MARKS = r"\u064b-\u065f\u0670\u200c\u200d"
+URDU_TOKEN = re.compile(f"[{LETTERS}][{LETTERS}{MARKS}]*")
+ROMAN_TOKEN = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
+ALPHABET = "اآبپتٹثجچحخدڈذرڑزژسشصضطظعغفقکگلمنںوہھءؤئیے"
+_NORMALIZE = str.maketrans({"ي":"ی", "ى":"ی", "ك":"ک", "ه":"ہ", "ـ":"", "\u200c":"", "\u200d":""})
+# Prefer only clear, common spelling corrections. Do not automatically apply
+# these to existing prose; even dictionary suggestions require user consent.
+CORRECTIONS = {
+    "زروت":"ضرورت", "زرورت":"ضرورت", "ضروت":"ضرورت", "ضرورط":"ضرورت",
+    "مسلہ":"مسئلہ", "مسئلا":"مسئلہ", "مسلہء":"مسئلہ", "زریعہ":"ذریعہ",
+    "زریعه":"ذریعہ", "زریعا":"ذریعہ", "ذریعا":"ذریعہ",
+    "شکریا":"شکریہ", "کیونکے":"کیونکہ", "کیونک":"کیونکہ",
+    "الگوردم":"الگورتھم", "تجربا":"تجربہ", "تجربح":"تجربہ",
+    "خاہش":"خواہش", "خوہش":"خواہش", "خوشبوں":"خوشبو",
+    "خصورت":"خوبصورت", "خو بصورت":"خوبصورت",
+    "بہترر":"بہتر", "تعلمی":"تعلیمی", "تعلمیم":"تعلیم",
+    "معبات":"محبت", "محبتت":"محبت", "پاکیستان":"پاکستان",
+    "پاکستانن":"پاکستان", "پبلکشن":"پبلیکیشن", "صحتت":"صحت",
+    "درخاست":"درخواست", "مزہب":"مذہب", "معزرت":"معذرت",
+    "مغفرتت":"مغفرت", "انشااللہ":"ان شاء اللہ", "انشاءاللہ":"ان شاء اللہ",
+    "ماشااللہ":"ما شاء اللہ", "الحمدللہ":"الحمد للہ", "اسسلام":"السلام",
+    "واسلام":"والسلام", "ماوسم":"موسم", "لکھناا":"لکھنا",
+}
+# Priority mappings for everyday Pakistani Urdu, with varied casual spellings.
+EXTRA = {
+    "assalamu":"السلام", "assalamo":"السلام", "asalam":"السلام", "asslam":"السلام",
+    "alikum":"علیکم", "alaykum":"علیکم", "alaykom":"علیکم", "walaikum":"وعلیکم",
+    "walikum":"وعلیکم", "walaykum":"وعلیکم", "waalaikum":"وعلیکم",
+    "mein":"میں", "mai":"میں", "mayn":"میں", "men":"میں", "main":"میں",
+    "hn":"ہیں", "he":"ہے", "hy":"ہے", "hen":"ہیں", "hein":"ہیں", "hyn":"ہیں",
+    "hon":"ہوں", "hun":"ہوں", "hoon":"ہوں", "hu":"ہوں", "houn":"ہوں",
+    "kia":"کیا", "kiya":"کیا", "kiaa":"کیا", "ky":"کے", "k":"کے",
+    "kese":"کیسے", "kaisay":"کیسے", "kesay":"کیسے", "kaisy":"کیسے", "kaysay":"کیسے",
+    "kaisi":"کیسی", "kesi":"کیسی", "kasy":"کیسے", "kesein":"کیسے",
+    "nai":"نہیں", "nhi":"نہیں", "nhe":"نہیں", "nahi":"نہیں", "nahin":"نہیں",
+    "nhein":"نہیں", "nhein":"نہیں", "nahy":"نہیں", "nahiin":"نہیں",
+    "boht":"بہت", "bohot":"بہت", "bht":"بہت", "buhat":"بہت", "buhut":"بہت",
+    "bhot":"بہت", "bahot":"بہت", "beht":"بہت", "bohat":"بہت",
+    "thek":"ٹھیک", "thik":"ٹھیک", "thyk":"ٹھیک", "teek":"ٹھیک",
+    "achaa":"اچھا", "acha":"اچھا", "achha":"اچھا", "accha":"اچھا",
+    "achay":"اچھے", "achhe":"اچھے", "achi":"اچھی", "acchi":"اچھی",
+    "mjy":"مجھے", "mujay":"مجھے", "mujhe":"مجھے", "mujhy":"مجھے", "mujhay":"مجھے",
+    "mujhey":"مجھے", "tumhain":"تمہیں", "tumhen":"تمہیں",
+    "agr":"اگر", "phr":"پھر", "phir":"پھر", "or":"اور", "aur":"اور",
+    "lkn":"لیکن", "lekin":"لیکن", "kyunke":"کیونکہ", "kyunkeh":"کیونکہ",
+    "q":"کیوں", "kyu":"کیوں", "kyon":"کیوں", "kiun":"کیوں",
+    "kr":"کر", "krna":"کرنا", "krta":"کرتا", "krti":"کرتی", "krte":"کرتے",
+    "kren":"کریں", "karega":"کرے گا", "karunga":"کروں گا", "karungi":"کروں گی",
+    "kro":"کرو", "krlo":"کر لو", "karlo":"کر لو", "krlia":"کر لیا",
+    "chahye":"چاہیے", "chahie":"چاہیے", "chahiyye":"چاہیے", "chahiye":"چاہیے",
+    "chaie":"چاہیے", "chahyeh":"چاہیے", "chahein":"چاہیں",
+    "apko":"آپ کو", "aapko":"آپ کو", "aapse":"آپ سے", "apse":"آپ سے",
+    "apne":"اپنے", "apni":"اپنی", "aapne":"آپ نے", "humne":"ہم نے",
+    "hamne":"ہم نے", "unhone":"انہوں نے", "unhon":"انہوں", "inhon":"انہوں",
+    "isliye":"اس لیے", "islie":"اس لیے", "leye":"لیے", "lie":"لیے",
+    "kliye":"کے لیے", "keliye":"کے لیے", "kyliye":"کے لیے", "liye":"لیے",
+    "kal":"کل", "mausam":"موسم", "mosam":"موسم", "mousam":"موسم", "saaf":"صاف",
+    "saf":"صاف", "saafh":"صاف", "aj":"آج", "aaj":"آج", "aajkal":"آج کل",
+    "kahan":"کہاں", "kha":"کھا", "khaana":"کھانا", "khaane":"کھانے",
+    "kahaan":"کہاں", "kaha":"کہا", "khn":"کہاں", "kahaaan":"کہاں",
+    "yahan":"یہاں", "yahaan":"یہاں", "wahan":"وہاں", "wahaan":"وہاں",
+    "koi":"کوئی", "koyi":"کوئی", "kuch":"کچھ", "kch":"کچھ",
+    "gya":"گیا", "gyi":"گئی", "gye":"گئے", "aayay":"آئے",
+    "jaenge":"جائیں گے", "jayenge":"جائیں گے", "jaunga":"جاؤں گا",
+    "ayega":"آئے گا", "aayega":"آئے گا", "aunga":"آؤں گا",
+    "milenge":"ملیں گے", "milain":"ملیں", "likhen":"لکھیں",
+    "likhain":"لکھیں", "likhye":"لکھیے", "likhiye":"لکھیے", "likhta":"لکھتا",
+    "parhain":"پڑھیں", "parhen":"پڑھیں", "parhiye":"پڑھیے", "parhta":"پڑھتا",
+    "shukria":"شکریہ", "shukriya":"شکریہ", "shukriah":"شکریہ",
+    "khushamdeed":"خوش آمدید", "amdeed":"آمدید", "bakhair":"بخیر",
+    "inshaallah":"ان شاء اللہ", "inshallah":"ان شاء اللہ", "insha":"ان شاء",
+    "mashaallah":"ما شاء اللہ", "mashallah":"ما شاء اللہ", "alhamdulillah":"الحمد للہ",
+    "bismillah":"بسم اللہ", "subhanallah":"سبحان اللہ", "jazakallah":"جزاک اللہ",
+    "jazak":"جزاک", "alhamdulilah":"الحمد للہ", "rahmatullah":"رحمۃ اللہ",
+    "mohammad":"محمد", "muhammad":"محمد", "muhammed":"محمد", "mohammed":"محمد",
+    "ahmad":"احمد", "ahmed":"احمد", "ali":"علی", "umar":"عمر", "omar":"عمر",
+    "ayesha":"عائشہ", "aisha":"عائشہ", "fatima":"فاطمہ", "ibrahim":"ابراہیم",
+    "lahore":"لاہور", "karachi":"کراچی", "islamabad":"اسلام آباد",
+    "peshawar":"پشاور", "quetta":"کوئٹہ", "kashmir":"کشمیر", "canada":"کینیڈا",
+    "toronto":"ٹورنٹو", "brampton":"برامپٹن", "nexapage":"نیکسا پیج",
+    "tehzeeb":"تہذیب", "tehqiq":"تحقیق", "tahqiq":"تحقیق", "tahqeeq":"تحقیق",
+    "mausooq":"موثق", "mauzu":"موضوع", "mauzoo":"موضوع", "mozoo":"موضوع",
+    "zariye":"ذریعے", "zaria":"ذریعہ", "zariya":"ذریعہ", "zaroorat":"ضرورت",
+    "zarorat":"ضرورت", "zarurat":"ضرورت", "zaroor":"ضرور", "masla":"مسئلہ",
+    "maslay":"مسائل", "masail":"مسائل", "moamla":"معاملہ", "mamla":"معاملہ",
+    "muaamla":"معاملہ", "mohtaram":"محترم", "mohtarma":"محترمہ",
+    "mohtarmah":"محترمہ", "darkhwast":"درخواست", "darkhast":"درخواست",
+    "khwahish":"خواہش", "khwaish":"خواہش", "khawhish":"خواہش",
+    "khobsurat":"خوبصورت", "khoobsurat":"خوبصورت", "khubsurat":"خوبصورت",
+    "maazrat":"معذرت", "mazrat":"معذرت", "mukammal":"مکمل", "mukamal":"مکمل",
+    "mukhtasar":"مختصر", "mufassal":"مفصل", "mufasal":"مفصل",
+    "moashra":"معاشرہ", "muashra":"معاشرہ", "muashray":"معاشرے",
+    "muashi":"معاشی", "maeeshat":"معیشت", "maishat":"معیشت",
+    "siyasat":"سیاست", "siyasi":"سیاسی", "sahafat":"صحافت", "sahafi":"صحافی",
+    "akhlaqi":"اخلاقی", "akhlaq":"اخلاق", "tehreek":"تحریک", "tehrik":"تحریک",
+    "tarteeb":"ترتیب", "tarteb":"ترتیب", "tasveer":"تصویر", "tasvir":"تصویر",
+    "tashreeh":"تشریح", "tashrih":"تشریح", "tafreeh":"تفریح",
+    "tashkeel":"تشکیل", "tanzeem":"تنظیم", "tazkira":"تذکرہ",
+    "tazkara":"تذکرہ", "tafseel":"تفصیل", "tafsil":"تفصیل", "tafseer":"تفسیر",
+    "tafsir":"تفسیر", "tarjuma":"ترجمہ", "tarjumah":"ترجمہ",
+    "nuskha":"نسخہ", "nuskhah":"نسخہ", "nashir":"ناشر", "ishaat":"اشاعت",
+    "isha'at":"اشاعت", "matba":"مطبَع", "editor":"ایڈیٹر", "document":"ڈاکومنٹ",
+    "keyboard":"کی بورڈ", "teacher":"ٹیچر", "student":"اسٹوڈنٹ",
+    "welcome":"ویلکم", "congratulations":"کانگریچولیشنز", "hello":"ہیلو",
+    "salam":"سلام", "salaam":"سلام", "slam":"سلام", "hal":"حال", "haal":"حال",
+    "likhni":"لکھنی", "likhne":"لکھنے", "likhay":"لکھے", "likhe":"لکھے", "likhunga":"لکھوں گا",
+    "parhni":"پڑھنی", "parhne":"پڑھنے", "parhay":"پڑھے", "padhni":"پڑھنی", "parhunga":"پڑھوں گا",
+    "hifazat":"حفاظت", "hifaazat":"حفاظت", "hifazati":"حفاظتی", "zroorat":"ضرورت",
+    "taleemi":"تعلیمی", "taaleemi":"تعلیمی", "talimi":"تعلیمی", "taleem":"تعلیم",
+    "muhafiz":"محافظ", "muhafizat":"محافظت", "mukaalma":"مکالمہ", "mukalma":"مکالمہ",
+    "khateeb":"خطیب", "tahreeri":"تحریری", "tehreeri":"تحریری", "tehreer":"تحریر",
+    "mukhtalif":"مختلف", "mutalib":"مطالب", "mutaliq":"متعلق", "mutaaliq":"متعلق",
+    "mutaala":"مطالعہ", "mutalea":"مطالعہ", "mutaale":"مطالعے", "mutaalaat":"مطالعات",
+    "qawaid":"قواعد", "qawaaid":"قواعد", "qabil":"قابل", "qaabil":"قابل",
+    "qabiliyat":"قابلیت", "qaabiliyat":"قابلیت", "imtiaz":"امتیاز",
+    "ehtiyat":"احتیاط", "ihtiyat":"احتیاط", "ihtiyaat":"احتیاط",
+    "muhim":"مہم", "aham":"اہم", "ehm":"اہم", "ahmiyat":"اہمیت",
+    "ehmiyat":"اہمیت", "mumkin":"ممکن", "imkaan":"امکان",
+    "khayalat":"خیالات", "khayalaat":"خیالات", "tasavvur":"تصور",
+    "tasawwur":"تصور", "taassur":"تاثر", "tasdeeq":"تصدیق", "tasdiq":"تصدیق",
+    "inayat":"عنایت", "inaayat":"عنایت", "hikmat":"حکمت", "hikmatamli":"حکمت عملی",
+    "mohlat":"مہلت", "mauqa":"موقع", "moqa":"موقع", "mouqa":"موقع",
+    "mauqay":"مواقع", "mawaqe":"مواقع", "mauqif":"موقف", "moqif":"موقف",
+    "mukhalif":"مخالف", "mukhalifat":"مخالفت", "muwafiq":"موافق",
+    "itibaari":"اعتباری", "aitbaar":"اعتبار", "aitemad":"اعتماد", "etimad":"اعتماد",
+    "aitraaz":"اعتراض", "aitraz":"اعتراض", "ittefaq":"اتفاق", "ittifaq":"اتفاق",
+    "ikhtilaf":"اختلاف", "ikhtilaaf":"اختلاف", "intikhab":"انتخاب",
+    "intekhab":"انتخاب", "intikhaab":"انتخاب", "ijtema":"اجتماع", "ijtima":"اجتماع",
+    "ijtemaai":"اجتماعی", "infiradi":"انفرادی", "ijlas":"اجلاس", "ijlaas":"اجلاس",
+    "aelaniya":"اعلانیہ", "ailan":"اعلان", "elan":"اعلان", "elaniya":"اعلانیہ",
+    "ihtimam":"اہتمام", "ehtimam":"اہتمام", "intizam":"انتظام", "intezam":"انتظام",
+    "tarbiyat":"تربیت", "tajdeed":"تجدید", "tajziya":"تجزیہ", "tajzia":"تجزیہ",
+    "jaiza":"جائزہ", "jaayza":"جائزہ", "taweel":"طویل", "taveel":"طویل",
+    "mukhtalif":"مختلف", "mustaqbil":"مستقبل", "maazi":"ماضی", "mazi":"ماضی",
+    "haalat":"حالات", "haalaat":"حالات", "madadgar":"مددگار",
+    "taawun":"تعاون", "taavun":"تعاون", "taaluq":"تعلق", "taluq":"تعلق",
+    "talauq":"تعلق", "taluqat":"تعلقات", "muntazim":"منتظم",
+    "muntashir":"منتشر", "muntakhib":"منتخب", "munasib":"مناسب",
+    "munaseb":"مناسب", "na munasib":"نامناسب", "naqal":"نقل",
+    "naqsha":"نقشہ", "naqsh":"نقش", "naqshe":"نقشے",
+    "mushahida":"مشاہدہ", "mushaahida":"مشاہدہ", "tajurba":"تجربہ",
+    "tajriba":"تجربہ", "tajurbati":"تجرباتی", "tajarba":"تجربہ",
+    "taqat":"طاقت", "taaqat":"طاقت", "salahiyat":"صلاحیت", "salaahiyat":"صلاحیت",
+    "meeyar":"معیار", "mayar":"معیار", "miyaar":"معیار", "mayari":"معیاری",
+    "nizam":"نظام", "nizaam":"نظام", "qanoon":"قانون", "qanooni":"قانونی",
+    "hukumat":"حکومت", "hakoomat":"حکومت", "hukoomat":"حکومت",
+    "zimmedari":"ذمہ داری", "zimadari":"ذمہ داری", "zimmadari":"ذمہ داری",
+    "zimmedar":"ذمہ دار", "zimadar":"ذمہ دار",
+    "saafai":"صفائی", "safai":"صفائی", "safayi":"صفائی",
+    "khususi":"خصوصی", "khasoosi":"خصوصی", "khusoosi":"خصوصی",
+    "amoomi":"عمومی", "umoomi":"عمومی", "aam":"عام", "aamtor":"عام طور",
+    "tadbeer":"تدبیر", "tadbir":"تدبیر", "takmeel":"تکمیل", "takmil":"تکمیل",
+    "mustaqil":"مستقل", "mustaqeel":"مستقل", "waazeh":"واضح", "wazeh":"واضح",
+    "wazahat":"وضاحت", "wazaahat":"وضاحت", "wasee":"وسیع", "wusaat":"وسعت",
+    "guzarish":"گزارش", "guzaarish":"گزارش", "izhar":"اظہار", "izhaar":"اظہار",
+    "taaruf":"تعارف", "taruf":"تعارف", "taraki":"ترقی", "taraqqi":"ترقی",
+    "muasar":"مؤثر", "moassar":"مؤثر", "moassir":"مؤثر", "moasra":"معاشرہ",
+    "asar":"اثر", "asraat":"اثرات", "masroofiyat":"مصروفیت",
+    "musalsal":"مسلسل", "musalasal":"مسلسل", "mufeed":"مفید", "mufid":"مفید",
+    "fawaid":"فوائد", "nuqsan":"نقصان", "nuksan":"نقصان",
+    "faida":"فائدہ", "fayda":"فائدہ", "faaida":"فائدہ", "mehnati":"محنتی",
+    "saabit":"ثابت", "sabit":"ثابت", "saboot":"ثبوت", "dalil":"دلیل",
+    "daleel":"دلیل", "daera":"دائرہ", "daira":"دائرہ",
+    "sahulat":"سہولت", "sahoolat":"سہولت", "sahulatein":"سہولتیں",
+    "hidayat":"ہدایت", "hidaayat":"ہدایت", "rahnumai":"رہنمائی", "rehnumai":"رہنمائی",
+    "rehnumayi":"رہنمائی", "rahnumayi":"رہنمائی",
+    "mohtaj":"محتاج", "mohataj":"محتاج", "ghalati":"غلطی", "galti":"غلطی",
+    "ghalti":"غلطی", "durust":"درست", "durusti":"درستی", "islaah":"اصلاح",
+    "islah":"اصلاح", "imla":"املا", "lafzon":"لفظوں", "alfaaz":"الفاظ",
+    "jumlon":"جملوں", "sarf":"صرف", "nahw":"نحو", "qiraat":"قرأت",
+    "talafuz":"تلفظ", "talaffuz":"تلفظ", "qira'at":"قرأت",
+    "urduon":"اردو", "urdu":"اردو", "zuban":"زبان", "zubaan":"زبان",
+    "perha":"پڑھا", "perhna":"پڑھنا", "pura":"پورا", "pori":"پوری",
+    "poonch":"پونچھ", "pochna":"پوچھنا", "poochna":"پوچھنا",
+    "meinay":"میں نے", "maine":"میں نے", "hamain":"ہمیں", "hamein":"ہمیں",
+    "hamen":"ہمیں", "humain":"ہمیں", "hummein":"ہم میں", "hamaray":"ہمارے",
+    "unhain":"انہیں", "unhein":"انہیں", "inhain":"انہیں", "inhein":"انہیں",
+    "usne":"اس نے", "isne":"اس نے", "usko":"اس کو", "usay":"اسے", "isse":"اس سے",
+    "jaisay":"جیسے", "wesay":"ویسے", "waise":"ویسے", "vaise":"ویسے",
+    "waisay":"ویسے", "jese":"جیسے", "jesay":"جیسے", "jis":"جس", "jo":"جو",
+    "jinka":"جن کا", "jiski":"جس کی", "jiske":"جس کے", "jisse":"جس سے",
+    "jab":"جب", "tab":"تب", "jabke":"جبکہ", "jabkay":"جبکہ",
+    "joab":"جواب", "jawaab":"جواب", "jawabdehi":"جواب دہی",
+    "zindgi":"زندگی", "zndagi":"زندگی", "zindagi":"زندگی",
+    "btao":"بتاؤ", "bta":"بتا", "btana":"بتانا", "samjh":"سمجھ",
+    "smjh":"سمجھ", "smjha":"سمجھا", "samjhna":"سمجھنا",
+    "skti":"سکتی", "skta":"سکتا", "sktay":"سکتے", "sakte":"سکتے",
+    "sken":"سکیں", "sakain":"سکیں", "sakein":"سکیں", "wala":"والا",
+    "wali":"والی", "walay":"والے", "wale":"والے", "walon":"والوں",
+    "poora":"پورا", "poori":"پوری", "poore":"پورے", "purey":"پورے",
+    "thori":"تھوڑی", "thora":"تھوڑا", "thore":"تھوڑے", "thorey":"تھوڑے",
+    "thoraa":"تھوڑا", "thoraay":"تھوڑے", "aadha":"آدھا", "aadhi":"آدھی",
+    "saal":"سال", "mahinay":"مہینے", "mahine":"مہینے", "haftay":"ہفتے",
+    "dino":"دنوں", "raton":"راتوں", "salon":"سالوں", "saalon":"سالوں",
+    "kitabon":"کتابوں", "kitaabon":"کتابوں", "kitaabain":"کتابیں", "kitabain":"کتابیں",
+    "bachon":"بچوں", "bachchon":"بچوں", "doston":"دوستوں", "logon":"لوگوں",
+    "gharon":"گھروں", "shehron":"شہروں", "shehr":"شہر", "aankhon":"آنکھوں",
+    "ankhon":"آنکھوں", "aawazon":"آوازوں", "baaton":"باتوں", "baten":"باتیں",
+    "batein":"باتیں", "baaton":"باتوں", "sawalat":"سوالات", "sawaal":"سوال",
+    "jawabaat":"جوابات", "jawabat":"جوابات", "khayalon":"خیالوں",
+    "kaamyaabi":"کامیابی", "kaamyabi":"کامیابی", "kamyab":"کامیاب",
+    "nakam":"ناکام", "nakaam":"ناکام", "nakami":"ناکامی", "nakaami":"ناکامی",
+    "madni":"مدنی", "deeni":"دینی", "deen":"دین", "dini":"دینی",
+    "ibadat":"عبادت", "ibaadat":"عبادت", "seerat":"سیرت", "sirah":"سیرت",
+    "sunnat":"سنت", "hadees":"حدیث", "hadith":"حدیث", "ahadees":"احادیث",
+    "fiqh":"فقہ", "aqeeda":"عقیدہ", "aqeedah":"عقیدہ", "iman":"ایمان",
+    "imaan":"ایمان", "rehmat":"رحمت", "rahmat":"رحمت", "barkat":"برکت",
+    "barakat":"برکت", "niyaz":"نیاز", "neeyat":"نیت", "niyat":"نیت",
+    "sawab":"ثواب", "savaab":"ثواب", "gunah":"گناہ", "gunaah":"گناہ",
+    "tauba":"توبہ", "toba":"توبہ", "tawba":"توبہ", "astaghfirullah":"استغفر اللہ",
+    "rasool":"رسول", "rasul":"رسول", "nabi":"نبی", "anbiya":"انبیاء",
+    "sahaba":"صحابہ", "sahabi":"صحابی", "allahumma":"اللہم", "jannat":"جنت",
+    "jahannam":"جہنم", "duaen":"دعائیں", "duain":"دعائیں", "duaon":"دعاؤں",
+
+}
+
+def normalise_urdu(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).translate(_NORMALIZE)
+    return re.sub(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]", "", text)
+
+CORRECTIONS = {normalise_urdu(k):v for k,v in CORRECTIONS.items()}
+
+def normalise_roman(text: str) -> str:
+    return text.casefold().replace("’","'").strip()
+
+# Broad phonetic families. Distinguish digraphs (kh, gh, sh, ch) while
+# treating short/long vowels and letters with the same Urdu sound flexibly.
+_RMAP = {"آ":"a","ا":"a","ب":"b","پ":"p","ت":"t","ٹ":"t","ث":"s","ج":"j","چ":"ch",
+         "ح":"h","خ":"kh","د":"d","ڈ":"d","ذ":"z","ر":"r","ڑ":"r","ز":"z","ژ":"zh",
+         "س":"s","ش":"sh","ص":"s","ض":"z","ط":"t","ظ":"z","ع":"a","غ":"gh",
+         "ف":"f","ق":"q","ک":"k","گ":"g","ل":"l","م":"m","ن":"n","ں":"n",
+         "و":"o","ہ":"h","ھ":"h","ء":"","ؤ":"o","ئ":"i","ی":"i","ے":"e"}
+def roman_shape(s: str) -> str:
+    s=normalise_roman(s).replace("ph","f").replace("q","k").replace("w","o").replace("v","o").replace("y","i")
+    s=re.sub(r"([a-z])\1+",r"\1",s)
+    return s
+
+def skeleton(s: str) -> str:
+    return re.sub("[aeiou']","",roman_shape(s))
+
+_ROMAN_TABLE=str.maketrans(_RMAP)
+
+def romanised(word: str) -> str:
+    return word.translate(_ROMAN_TABLE)
+
+def edit_distance(a: str, b: str) -> int:
+    """Optimal string alignment distance including adjacent transposition."""
+    prev2 = None
+    prev = list(range(len(b)+1))
+    for i, x in enumerate(a,1):
+        row=[i]
+        for j,y in enumerate(b,1):
+            v=min(prev[j]+1,row[-1]+1,prev[j-1]+(x!=y))
+            if prev2 is not None and j>1 and x==b[j-2] and a[i-2]==y:
+                v=min(v,prev2[j-2]+1)
+            row.append(v)
+        prev2,prev=prev,row
+    return prev[-1]
+
+@dataclass(frozen=True)
+class RomanResult:
+    choices: tuple[str,...]
+    automatic: bool
+    source: str
+
+@dataclass(frozen=True)
+class Issue:
+    start: int
+    end: int
+    word: str
+
+class UrduLanguage:
+    def __init__(self, directory=ASSETS):
+        directory=Path(directory)
+        self.words: set[str]=set()
+        self.freq: dict[str,int]={}
+        self.roman: dict[str,list[str]]={}
+        self.user_words: set[str]=set()
+        self.ignored: set[str]=set()
+        source=json.loads((directory/"nasikh_urdu.json").read_text(encoding="utf-8"))
+        for key,values in ROMAN.items(): self.roman[key]=list(values)
+        for key,values in source["words"].items():
+            self.roman[key]=list(dict.fromkeys(values+self.roman.get(key,[])))
+        for key,value in EXTRA.items():
+            self.roman[key]=list(dict.fromkeys([value]+self.roman.get(key,[])))
+        # Correct a few clearly wrong inherited suggestions.
+        for key,val in {"jano":"جانو","maslay":"مسئلے","matba":"مطبَع"}.items():
+            self.roman[key]=[val]
+        # The dictionary is a standalone LGPL lexical resource; affix rules in
+        # this historical release are commented out. Read literal entries.
+        with gzip.open(directory/"ur.dic.gz","rt",encoding="utf-8-sig") as f:
+            next(f,None)
+            for line in f:
+                raw=line.strip().split("/",1)[0]
+                norm=normalise_urdu(raw)
+                if URDU_TOKEN.fullmatch(norm):self.words.add(norm)
+        for line in (directory/"urdu_frequency.txt").read_text(encoding="utf-8").splitlines():
+            try:w,n=line.rsplit(" ",1);w=normalise_urdu(w);n=int(n)
+            except ValueError:continue
+            if URDU_TOKEN.fullmatch(w):
+                self.freq[w]=max(n,self.freq.get(w,0))
+        # Only vetted first choices become dictionary entries, not alternate
+        # spellings that might be typing errors.
+        for variants in self.roman.values():
+            for w in URDU_TOKEN.findall(variants[0]):
+                self.words.add(normalise_urdu(w))
+        for v in CORRECTIONS.values():
+            self.words.update(normalise_urdu(w) for w in URDU_TOKEN.findall(v))
+        self.aliases=defaultdict(list)
+        for key,values in self.roman.items():
+            self.aliases[roman_shape(key)].append((key,values[0]))
+        self.index=defaultdict(list)
+        for w in self.words:
+            if w in CORRECTIONS or len(w)<2:continue
+            rep=romanised(w)
+            sig=skeleton(rep)
+            if len(sig)>=2:
+                self.index[sig].append((w,roman_shape(rep)))
+        # Pre-sort buckets with a stable, frequency-based preference to bound
+        # work for extraordinarily ambiguous short skeletons.
+        for entries in self.index.values():
+            entries.sort(key=lambda x:(-self.freq.get(x[0],0),x[0]))
+
+    def known(self, word: str) -> bool:
+        n=normalise_urdu(word)
+        if len(n)<2 or n in self.user_words or n in self.ignored:return True
+        return n not in CORRECTIONS and n in self.words
+
+    def issues(self, text: str):
+        for m in URDU_TOKEN.finditer(text):
+            if not self.known(m.group()):
+                yield Issue(m.start(),m.end(),m.group())
+
+    @lru_cache(maxsize=4096)
+    def _lookup(self, key: str) -> RomanResult:
+        explicit=self.roman.get(key)
+        if explicit:
+            vals=[explicit[0]]+[x for x in explicit[1:] if all(self.known(w) for w in URDU_TOKEN.findall(x))]
+            return RomanResult(tuple(dict.fromkeys(vals))[:6],True,"Dictionary")
+        shape=roman_shape(key)
+        aliases=self.aliases.get(shape,[])
+        if aliases:
+            vals=tuple(dict.fromkeys(v for _,v in aliases))
+            return RomanResult(vals[:6],len(vals)==1,"Spelling variant")
+        if len(key)<3 or len(key)>40 or not re.fullmatch("[a-z']+",key):
+            return RomanResult((),False,"")
+        sig=skeleton(key)
+        if len(sig)<2:return RomanResult((),False,"")
+        ranked=[]
+        for word,rep in self.index.get(sig,[])[:250]:
+            # Short vowels are normally unwritten, and consonant skeleton
+            # often has several valid interpretations. Rank, but don't silently
+            # replace ambiguous unfamiliar words.
+            dist=edit_distance(shape,rep)
+            score=dist - min(0.85,math.log1p(self.freq.get(word,0))/12)
+            ranked.append((score,dist,word))
+        ranked.sort()
+        choices=tuple(x[2] for x in ranked[:6])
+        automatic=bool(ranked and ranked[0][1]==0 and (len(ranked)==1 or ranked[1][0]-ranked[0][0]>.8))
+        if choices:
+            return RomanResult(choices,automatic,"Phonetic dictionary")
+        # An unfamiliar name may not appear in the dictionary. A phonetic
+        # approximation is displayed only, never automatically committed.
+        approximate=self.approximate(key)
+        return RomanResult((approximate,) if approximate else (),False,"Phonetic guess")
+
+    def lookup(self, word, custom=None):
+        key=normalise_roman(word)
+        result=self._lookup(key)
+        if custom and key in custom and custom[key]:
+            return RomanResult(tuple(dict.fromkeys([custom[key],*result.choices]))[:6],True,"Personal dictionary")
+        return result
+
+    @staticmethod
+    def approximate(key):
+        if (not re.fullmatch("[a-z']{3,32}",key) or
+            not any(c in key for c in "aeiou")):return ""
+        multi={"chh":"چھ","kh":"خ","gh":"غ","sh":"ش","ch":"چ","bh":"بھ","ph":"پھ","dh":"دھ","th":"تھ","jh":"جھ","aa":"ا","ee":"ی","ii":"ی","oo":"و","uu":"و","ai":"ی","ay":"ے","au":"و"}
+        single={"b":"ب","p":"پ","t":"ت","d":"د","j":"ج","r":"ر","z":"ز","s":"س","f":"ف","q":"ق","k":"ک","g":"گ","l":"ل","m":"م","n":"ن","h":"ہ","w":"و","v":"و","y":"ی","c":"ک","x":"کس","'":"ع","o":"و","u":"و"}
+        output=[];i=0
+        while i<len(key):
+            t=next((x for x in sorted(multi,key=len,reverse=True) if key.startswith(x,i)),None)
+            if t:output.append("آ" if i==0 and t=="aa" else multi[t]);i+=len(t);continue
+            c=key[i]
+            if c in "aei":
+                output.append(("ا" if c=="a" else "ا") if i==0 else ("ا" if c=="a" and i==len(key)-1 else "ی" if c=="i" and i==len(key)-1 else "ے" if c=="e" and i==len(key)-1 else ""))
+            else:output.append(single.get(c,""))
+            i+=1
+        return "".join(output)
+
+    def convert_text(self, text: str, custom=None) -> str:
+        # Convert only confident whole words; preserve spacing, punctuation,
+        # existing Urdu, and uncertain words. Explicit typing can pick guesses.
+        def replace(m):
+            s=text[max(0,m.start()-12):m.end()+12]
+            # Preserve addresses/URLs and alphanumeric identifiers.
+            if (m.start()>0 and text[m.start()-1].isalnum() or
+                m.end()<len(text) and text[m.end()].isalnum() or
+                "://" in s or "@" in s):return m.group()
+            r=self.lookup(m.group(),custom)
+            return r.choices[0] if r.automatic else m.group()
+        return ROMAN_TOKEN.sub(replace,text)
+
+    def learn(self, word: str):
+        n=normalise_urdu(word)
+        if n and URDU_TOKEN.fullmatch(n):self.user_words.add(n)
+
+    def suggest(self, word: str, limit=6):
+        w=normalise_urdu(word)
+        if not w or len(w)>32:return []
+        explicit=CORRECTIONS.get(w)
+        edits=set()
+        for i in range(len(w)+1):
+            a,b=w[:i],w[i:]
+            if b:
+                edits.add(a+b[1:])
+                if len(b)>1:edits.add(a+b[1]+b[0]+b[2:])
+                edits.update(a+c+b[1:] for c in ALPHABET)
+            edits.update(a+c+b for c in ALPHABET)
+        edits.discard(w)
+        valid=[e for e in edits if e not in CORRECTIONS and (e in self.words or e in self.user_words)]
+        valid.sort(key=lambda e:(-self.freq.get(e,0),0 if e[0]==w[0] else 1,e))
+        result=list(dict.fromkeys(([explicit] if explicit else [])+valid))
+        if not result and len(w)>=4:
+            # Only scan matching initials and similar lengths for distance-2
+            # fallbacks. This runs on demand, not on each document keystroke.
+            close=[]
+            for x in self.words:
+                if x not in CORRECTIONS and x[:1]==w[:1] and abs(len(x)-len(w))<=2:
+                    if edit_distance(w,x)<=2:close.append(x)
+            close.sort(key=lambda e:(-self.freq.get(e,0),e))
+            result=close[:limit]
+        return result[:limit]
+
+@lru_cache(maxsize=1)
+def language():
+    return UrduLanguage()

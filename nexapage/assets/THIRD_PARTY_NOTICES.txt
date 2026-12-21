@@ -1,4 +1,4 @@
-NexaPage 0.1.0 — Third-party notices
+NexaPage — Third-party notices
 ===================================
 
 NexaPage's original code is released under the MIT license (see LICENSE.txt).
@@ -33,3 +33,9 @@ PyInstaller bootloader (only packaged binaries)
 
 Imported user fonts are not distributed by NexaPage. Users are responsible for
 ensuring any imported font is appropriately licensed.
+
+Urdu language resources (separate data licenses)
+  Urdu Dictionary 0.64: LGPL-2.1-or-later; included original dictionary and affix
+  data plus license text. FrequencyWords 2018 Urdu counts: CC BY-SA 4.0.
+  Nexanasikh curated Urdu entries: MIT. Attribution and license links are in
+  language/NOTICE.md, and language/LGPL-2.1.txt accompanies the dictionary.

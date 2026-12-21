@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 — Urdu language and interface refinement
+
+- Roman Urdu becomes the default on first upgrade from the old phonetic default.
+  Explicitly selecting Urdu phonetic after upgrade is remembered.
+- Reuses curated Nexanasikh vocabulary; expanded variant mappings and ranked
+  offline phonetic search. Live candidates, click/Tab selection and personal
+  preference learning; uncertain words remain unchanged on Space.
+- More than 107,000 normalized dictionary entries, ranked spelling suggestions,
+  live view-only underlines, review panel, right-click corrections, Ignore/Add word,
+  optional conservative typo autocorrection with Undo.
+- New Review ribbon, redesigned icon actions, document paper preview, page
+  shadows, richer visual template picker and input guidance.
+- 20 automated tests including transliteration, Urdu issues, Unicode offsets,
+  non-destructive proofing, correction, private dictionary and mode migration.
+- The spelling dictionary is not a full contextual grammar checker.
+
 ## 0.2.0 — Publishing workspace preview
 
 - New dark and light ribbon workspace with navigation, live heading outline,
