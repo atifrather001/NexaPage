@@ -154,6 +154,32 @@ the packaged executable, and creates a drag-to-Applications DMG. The output is
 `dist/NexaPage-0.2.3-macOS-arm64.dmg`. It is a local development build,
 not a signed/notarized production release.
 
+### Prepare the combined GitHub release on Mac Studio
+
+With the GitHub CLI installed and authenticated as a repository maintainer, pull
+the latest source and run:
+
+```bash
+git pull --ff-only
+bash scripts/release_macos.sh
+```
+
+The script builds and smoke-tests the native Apple Silicon application, verifies
+the disk image, writes a SHA-256 checksum, pushes the matching version tag to
+trigger the Windows build, and attaches the Mac installer to the resulting
+**draft prerelease**. It checks the source commit and never moves a tag,
+overwrites release assets, or publishes a draft. If the GitHub upload or Windows
+workflow is interrupted, retry the verified package with:
+
+```bash
+bash scripts/release_macos.sh --upload-only
+```
+
+Install the GitHub CLI if needed (Homebrew: `brew install gh`) and sign in using
+`gh auth login --hostname github.com --web --git-protocol https`. A public binary
+release still requires the platform and licensing review in
+[the release checklist](docs/RELEASE_CHECKLIST.md).
+
 ## Tests
 
 ```bash
