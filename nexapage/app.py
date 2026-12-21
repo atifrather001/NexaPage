@@ -521,7 +521,7 @@ class MainWindow(QMainWindow):
             for col,key in enumerate(keys):
                 key=key.upper() if self.shift.isChecked() else key
                 mapped=key_for(mode,key)
-                b=QPushButton(f"{mapped}   {key}"); b.setFont(QFont(FONT_NAME,14))
+                b=QPushButton(f"{mapped}   {key}"); b.setFont(QFont("Noto Naskh Arabic",12)); b.setMinimumHeight(34)
                 b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 b.clicked.connect(lambda checked=False,c=mapped:self.insert_key(c))
                 self.key_layout.addWidget(b,row,col)
