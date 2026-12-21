@@ -12,17 +12,24 @@ import re
 MAX_HTML = 16 * 1024 * 1024
 MAX_MANIFEST = 64 * 1024
 MAX_ZIP = 20 * 1024 * 1024
-PAGE_SIZES = ("A4", "Letter", "A5", "Legal")
+PAPER_MM = {"A4": (210, 297), "Letter": (215.9, 279.4), "A5": (148, 210), "Legal": (215.9, 355.6), "A3": (297, 420), "B5": (176, 250)}
+PAGE_SIZES = tuple(PAPER_MM)
 
 @dataclass
 class PageSettings:
     size: str = "A4"
     landscape: bool = False
     margin_mm: float = 22
+    left_mm: float | None = None
+    top_mm: float | None = None
+    right_mm: float | None = None
+    bottom_mm: float | None = None
+    def margins_mm(self):
+        return tuple(self.margin_mm if v is None else v for v in (self.left_mm,self.top_mm,self.right_mm,self.bottom_mm))
     def validate(self):
         if self.size not in PAGE_SIZES or not isinstance(self.landscape, bool):
             raise ValueError("Invalid paper settings.")
-        if type(self.margin_mm) not in (float, int) or not 5 <= self.margin_mm <= 45:
+        if any(type(v) not in (float, int) or not 5 <= v <= 45 for v in (self.margin_mm,*self.margins_mm())):
             raise ValueError("Margin must be 5–45 mm.")
         return self
 
@@ -84,7 +91,9 @@ def save_document(path, html, page: PageSettings):
     page.validate()
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json",json.dumps({"format":"NexaPage","version":1,"page":asdict(page)},ensure_ascii=False))
+        fields = {k:v for k,v in asdict(page).items() if v is not None}
+        version = 1 if len(fields)==3 and page.size in ("A4","Letter","A5","Legal") else 2
+        z.writestr("manifest.json",json.dumps({"format":"NexaPage","version":version,"page":fields},ensure_ascii=False))
         z.writestr("document.html",html.encode("utf-8"))
     atomic_write(path,buf.getvalue())
 
@@ -103,7 +112,7 @@ def open_document(path):
         for name,max_size in (("manifest.json",MAX_MANIFEST),("document.html",MAX_HTML)):
             if z.getinfo(name).file_size>max_size: raise ValueError("Document exceeds size limit.")
         manifest=json.loads(z.read("manifest.json"))
-        if manifest.get("format")!="NexaPage" or manifest.get("version")!=1:
+        if manifest.get("format")!="NexaPage" or manifest.get("version") not in (1,2):
             raise ValueError("Unsupported NexaPage format version.")
         page=PageSettings(**manifest["page"]).validate()
         return sanitize_html(z.read("document.html").decode("utf-8")),page
