@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4 — Print and rich text colours
+
+- Dedicated Print and Print preview buttons in the Home Document group, alongside PDF export. Native printer selection and Ctrl/Command+P remain available.
+- Text colour and Highlight palettes in Home, with named swatches, custom colours, and independent reset actions. Formatting survives .nxp document round trips and PDF printing.
+- Compact two-row Home controls keep printing and formatting visible on smaller desktop windows.
+- Regression coverage for palette actions, colour resets, round-trip persistence, native print and preview routing, and PDF rendering.
+- Mac release verification also waits for the Windows Setup.exe; document the outstanding Apple notarization requirement.
+
 ## Installer packaging update (0.2.3)
 
 - Native Windows Setup.exe alongside the portable ZIP; Start Menu shortcut,

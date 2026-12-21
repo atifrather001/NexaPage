@@ -25,6 +25,12 @@ def icon(name, colour="#b9d7ff"):
         path([(3,7),(8,7),(10,9),(19,9),(17,18),(3,18),(3,7)]);path([(3,7),(3,4),(9,4),(11,6),(18,6),(18,9)])
     elif name=="Save":
         path([(4,3),(15,3),(18,6),(18,19),(4,19),(4,3)]);rect(7,3,7,5);rect(7,12,8,6)
+    elif name in ("Print","Print preview"):
+        rect(4,7,14,9);rect(7,2,8,6);rect(7,13,8,7)
+        line(7,16,15,16);line(7,18,13,18)
+        if name=="Print":line(14,10,15,10)
+        else:
+            p.drawEllipse(QRectF(13,11,6,6));line(18,16,21,20)
     elif name=="PDF":
         path([(5,3),(13,3),(17,7),(17,19),(5,19),(5,3)]);path([(13,3),(13,7),(17,7)])
         line(8,12,14,12);line(8,15,14,15)
@@ -41,6 +47,26 @@ def icon(name, colour="#b9d7ff"):
         path([(3,8),(18,8),(15,5)]);path([(18,14),(3,14),(6,17)])
     else:
         p.end();return QIcon()
+    p.end();return QIcon(pix)
+
+def colour_icon(colour, highlight=False, foreground="#b9d7ff", swatch_only=False):
+    """A high-DPI swatch with an explicit crossed-out reset state."""
+    pix=QPixmap(44,44);pix.setDevicePixelRatio(2);pix.fill(Qt.GlobalColor.transparent)
+    p=QPainter(pix);p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    ink=QColor(foreground)
+    swatch=QRectF(3,3,16,16) if swatch_only else QRectF(2,16,18,4)
+    if not swatch_only:
+        p.setPen(ink)
+        if highlight:
+            p.setBrush(ink);p.drawPolygon([QPointF(5,11),QPointF(12,3),QPointF(18,8),QPointF(11,15),QPointF(5,15)])
+            p.setPen(QPen(ink,1.5));p.drawLine(QPointF(3,14),QPointF(5,14))
+        else:
+            p.setFont(QFont("Arial",13,QFont.Weight.Bold))
+            p.drawText(QRectF(1,-1,20,17),Qt.AlignmentFlag.AlignCenter,"A")
+    p.setPen(QPen(ink,0.8));p.setBrush(QColor(colour) if colour is not None else Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(swatch,1.5,1.5)
+    if colour is None:
+        p.setPen(QPen(ink,1.3));p.drawLine(swatch.bottomLeft(),swatch.topRight())
     p.end();return QIcon(pix)
 
 class PaperPreview(QWidget):

@@ -4,7 +4,7 @@
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
 
-NexaPage 0.2.3 is the Urdu language and publishing workspace development preview.
+NexaPage 0.2.4 is the Urdu language and publishing workspace development preview.
 
 ![NexaPage live Urdu transliteration and proofreading](docs/screenshots/urdu-proofing-v0.2.1.png)
 
@@ -130,6 +130,17 @@ The native spelling dictionary, frequency list, and Nexanasikh vocabulary are
 separate licensed data resources documented in
 [nexapage/assets/language/NOTICE.md](nexapage/assets/language/NOTICE.md).
 
+## Print and document colours
+
+The Home ribbon now includes **Print**, **Print preview**, and **PDF** in the
+Document group. Print opens the native printer dialog (Ctrl+P on Windows,
+Command+P on macOS); Print preview reviews pagination. You can also print using
+the File menu. The Font group contains **Text colour** and **Highlight**
+palettes with named swatches, custom colours, Default text colour, and
+No highlight. Select Urdu, Arabic or English text before changing its colour,
+or format the caret to apply the colour while typing. The formatting is saved
+with the document and included in PDF and print output.
+
 ## Download NexaPage
 
 [Latest public release](https://github.com/atifrather001/NexaPage/releases/latest)
@@ -143,7 +154,7 @@ development builds.
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
 workflow run creates both a Windows x64 Setup.exe and portable ZIP in Actions artifacts. Tags
-matching `v0.2.3` (the application version) create a draft prerelease containing
+matching `v0.2.4` (the application version) create a draft prerelease containing
 the tested installer and ZIP with SHA-256 checksums. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
@@ -160,8 +171,12 @@ bash scripts/build_macos.sh
 This installs pinned build dependencies in an isolated virtual environment,
 runs tests, builds a native arm64 application with PyInstaller, smoke-tests
 the packaged executable, and creates a drag-to-Applications DMG. The output is
-`dist/NexaPage-0.2.3-macOS-arm64.dmg`. It is a local development build,
-not a signed/notarized production release.
+`dist/NexaPage-0.2.4-macOS-arm64.dmg`. It is a local development build,
+not a Developer ID-signed or notarized production release. macOS Gatekeeper
+may block its first launch. Obtain the installer from the official release and
+verify its SHA-256 checksum. See [Apple’s guidance for safely opening apps](https://support.apple.com/en-us/102445).
+Developer ID signing and Apple notarization remain pending an Apple Developer
+Program membership. Do not disable Gatekeeper globally.
 
 ### Prepare the combined GitHub release on Mac Studio
 

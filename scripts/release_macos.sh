@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+export GH_PAGER=cat
 REPO="atifrather001/NexaPage"
 REMOTE_URL="https://github.com/$REPO.git"
 UPLOAD_ONLY=false
@@ -47,6 +48,7 @@ DMG="NexaPage-$VERSION-macOS-arm64.dmg"
 CHECKSUM="SHA256SUMS-macOS-arm64.txt"
 PROVENANCE="dist/.nexapage-$VERSION-macOS-release-commit"
 WINDOWS="NexaPage-$VERSION-Windows-x64.zip"
+WINDOWS_SETUP="NexaPage-$VERSION-Windows-x64-Setup.exe"
 echo "Preparing $TAG ($COMMIT) for $REPO."
 
 # Check the remote tag before building. For annotated tags, use the peeled SHA.
@@ -103,7 +105,7 @@ for ((attempt=1; attempt<=90; attempt++)); do
   if draft="$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
     [[ "$draft" == true ]] || fail "Release was published while waiting. No files were uploaded."
     assets="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
-    if grep -Fxq "$WINDOWS" <<<"$assets" && grep -Fxq "SHA256SUMS.txt" <<<"$assets"; then
+    if grep -Fxq "$WINDOWS" <<<"$assets" && grep -Fxq "$WINDOWS_SETUP" <<<"$assets" && grep -Fxq "SHA256SUMS.txt" <<<"$assets"; then
       ready=true; break
     fi
   fi
@@ -139,7 +141,7 @@ for name in "$DMG" "$CHECKSUM"; do
 done
 
 assets="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
-for name in "$WINDOWS" "SHA256SUMS.txt" "$DMG" "$CHECKSUM"; do
+for name in "$WINDOWS" "$WINDOWS_SETUP" "SHA256SUMS.txt" "$DMG" "$CHECKSUM"; do
   grep -Fxq "$name" <<<"$assets" || fail "Missing expected release asset: $name"
 done
 echo "Both Windows and Mac Studio packages and checksums are attached to the draft:"

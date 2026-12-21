@@ -9,7 +9,7 @@ import uuid
 from datetime import date
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal, QUrl, qVersion
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextListFormat
+from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextListFormat
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSlider, QSplitter, QListWidget, QListWidgetItem, QTabWidget, QMenu, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget, QInputDialog)
 from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from . import PRODUCT, PUBLISHER, REPOSITORY, __version__
@@ -18,7 +18,7 @@ from .keyboard import PHONETIC, ARABIC, key_for
 from .workspace import PageCanvas
 from .document import PAPER_MM
 from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup
-from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail
+from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail, colour_icon
 from .themes import THEMES, get_theme
 from concurrent.futures import ThreadPoolExecutor
 
@@ -28,6 +28,8 @@ RTL=Qt.LayoutDirection.RightToLeft
 LTR=Qt.LayoutDirection.LeftToRight
 ALIGN=Qt.AlignmentFlag
 FONT_NAME="Noto Nastaliq Urdu"
+TEXT_COLOURS=(("Black","#18232f"),("Slate","#52627a"),("Red","#be263b"),("Orange","#b45309"),("Gold","#9a6700"),("Green","#197047"),("Teal","#087f84"),("Blue","#2459ba"),("Purple","#7541b5"),("Pink","#b83074"),("White","#ffffff"))
+HIGHLIGHT_COLOURS=(("Yellow","#fff176"),("Lemon","#f5f8ad"),("Peach","#ffcc99"),("Pink","#ffc1d9"),("Rose","#fca5a5"),("Mint","#b6efb7"),("Sky","#b7e3ff"),("Lavender","#ddc5ff"),("Grey","#dde3ea"))
 
 def theme_styles(name="Midnight Sapphire"):
     t=get_theme(name)
@@ -483,13 +485,15 @@ class MainWindow(QMainWindow):
         def tab(name):
             w=QFrame();w.setObjectName("ribbon");layout=QHBoxLayout(w);layout.setContentsMargins(15,10,15,9);layout.setSpacing(12)
             self.ribbon.addTab(w,name);return layout
-        def group(parent,label):
+        def group(parent,label,rows=1):
             if parent.count():
                 separator=QFrame();separator.setFrameShape(QFrame.Shape.NoFrame);separator.setFixedWidth(1);separator.setObjectName("ribbonDivider");parent.addWidget(separator)
             box=QWidget();l=QVBoxLayout(box);l.setContentsMargins(0,0,0,0);l.setSpacing(5)
-            row=QHBoxLayout();row.setSpacing(5);l.addLayout(row)
+            controls=[]
+            for _ in range(rows):
+                row=QHBoxLayout();row.setSpacing(5);l.addLayout(row);controls.append(row)
             caption=QLabel(label);caption.setObjectName("muted");caption.setAlignment(ALIGN.AlignCenter);l.addWidget(caption)
-            parent.addWidget(box);return row
+            parent.addWidget(box);return controls[0] if rows==1 else controls
         def buttons(row, items):
             for name,cb,tip in items:
                 b=self.button(name,cb,tip,primary=name=="Save")
@@ -498,12 +502,14 @@ class MainWindow(QMainWindow):
                 if name in ("Right","Center","Left","Justify") and not i.isNull():b.setText("");b.setAccessibleName(name)
                 row.addWidget(b)
         home=tab("Home")
-        file=group(home,"Document")
-        buttons(file,[("New",self.new_document,"New document"),("Templates",self.new_template,"Create an editable document from a template"),("Open",self.open_file,"Open a document"),("Save",self.save_current,"Save document"),("PDF",self.export_pdf,"Export PDF")])
-        history=group(home,"History")
-        buttons(history,[("↶",lambda:self.call_editor("undo"),"Undo"),("↷",lambda:self.call_editor("redo"),"Redo")])
-        font=group(home,"Font")
-        self.font_box=QFontComboBox();self.font_box.setCurrentFont(QFont(self.font_name));self.font_box.setMinimumWidth(166);self.font_box.setMaximumWidth(220)
+        file,output=group(home,"Document",2)
+        buttons(file,[("New",self.new_document,"New document"),("Open",self.open_file,"Open a document"),("Save",self.save_current,"Save document"),("Templates",self.new_template,"Create an editable document from a template")])
+        buttons(output,[("Print",self.print_document,"Print document (Ctrl+P / Cmd+P)"),("Print preview",self.print_preview,"Review paginated pages before printing"),("PDF",self.export_pdf,"Export PDF")])
+        undo,redo=group(home,"History",2)
+        buttons(undo,[("↶ Undo",lambda:self.call_editor("undo"),"Undo last edit")])
+        buttons(redo,[("↷ Redo",lambda:self.call_editor("redo"),"Redo last edit")])
+        font,formatting=group(home,"Font",2)
+        self.font_box=QFontComboBox();self.font_box.setCurrentFont(QFont(self.font_name));self.font_box.setMinimumWidth(158);self.font_box.setMaximumWidth(220)
         self.font_box.currentFontChanged.connect(lambda f:self.char_format(fontFamilies=[f.family()]));font.addWidget(self.font_box)
         self.size_box=QSpinBox();self.size_box.setRange(6,144);self.size_box.setValue(self.font_size);self.size_box.setSuffix(" pt");self.size_box.setFixedWidth(72)
         self.size_box.valueChanged.connect(lambda v:self.char_format(fontPointSize=v));font.addWidget(self.size_box)
@@ -513,10 +519,14 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda on,v=value:self.char_format(**{v:on}))
             b=QToolButton();b.setDefaultAction(a);b.setFixedWidth(29);b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setStyleSheet("font-weight:bold;" if value=="bold" else "font-style:italic;" if value=="italic" else "text-decoration:underline;")
-            font.addWidget(b);self.format_actions[value]=a
-        paragraph=group(home,"Paragraph")
-        buttons(paragraph,[("RTL",lambda:self.direction(RTL),"Right-to-left"),("LTR",lambda:self.direction(LTR),"Left-to-right"),
-                           ("Right",lambda:self.align(ALIGN.AlignRight),"Align right"),("Center",lambda:self.align(ALIGN.AlignHCenter),"Center"),("Left",lambda:self.align(ALIGN.AlignLeft),"Align left")])
+            formatting.addWidget(b);self.format_actions[value]=a
+        self.colour_buttons={}
+        for highlight in (False,True):
+            b=self.make_colour_button(highlight)
+            formatting.addWidget(b);self.colour_buttons[highlight]=b
+        direction,paragraph=group(home,"Paragraph",2)
+        buttons(direction,[("RTL",lambda:self.direction(RTL),"Right-to-left"),("LTR",lambda:self.direction(LTR),"Left-to-right")])
+        buttons(paragraph,[("Right",lambda:self.align(ALIGN.AlignRight),"Align right"),("Center",lambda:self.align(ALIGN.AlignHCenter),"Center"),("Left",lambda:self.align(ALIGN.AlignLeft),"Align left")])
         home.addStretch()
         insert=tab("Insert")
         content=group(insert,"Content")
@@ -956,6 +966,7 @@ class MainWindow(QMainWindow):
         ed=self.editor()
         if not ed or not hasattr(self,"font_box"): return
         f=ed.currentCharFormat()
+        self.sync_colour_controls(ed)
         self.font_box.blockSignals(True); self.font_box.setCurrentFont(ed.currentFont()); self.font_box.blockSignals(False)
         self.size_box.blockSignals(True); self.size_box.setValue(round(ed.fontPointSize() or self.font_size)); self.size_box.blockSignals(False)
         level=ed.textCursor().blockFormat().headingLevel()
@@ -1022,11 +1033,54 @@ class MainWindow(QMainWindow):
                 fmt=QTextBlockFormat();fmt.setLineHeight(v,QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
                 ed.textCursor().mergeBlockFormat(fmt)
 
+    def make_colour_button(self,highlight=False):
+        label="Highlight" if highlight else "Text colour"
+        b=QToolButton();b.setText(label);b.setAccessibleName(label)
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus);b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        b.setIconSize(QSize(18,18));b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        b.setToolTip(f"{label} — choose a colour or reset")
+        menu=QMenu(b);b.setMenu(menu)
+        for name,value in (("No highlight" if highlight else "Default text colour",None),*(HIGHLIGHT_COLOURS if highlight else TEXT_COLOURS)):
+            action=menu.addAction(name)
+            action.setData(value)
+            action.triggered.connect(lambda checked=False,c=value,h=highlight:self.apply_text_colour(c,h))
+            if value is None:menu.addSeparator()
+        menu.addSeparator()
+        menu.addAction("More colours…",lambda:self.text_color(highlight))
+        self.refresh_colour_menu(b,highlight)
+        return b
+
+    def refresh_colour_menu(self,b,highlight):
+        theme=get_theme(self.theme)
+        b.setIcon(colour_icon(None,highlight,theme.text))
+        for action in b.menu().actions():
+            if action.isSeparator() or action.text()=="More colours…":continue
+            action.setIcon(colour_icon(action.data(),foreground=theme.text,swatch_only=True))
+
+    def sync_colour_controls(self,ed):
+        if not hasattr(self,"colour_buttons"):return
+        fmt=ed.currentCharFormat();theme=get_theme(self.theme)
+        for highlight,b in self.colour_buttons.items():
+            brush=fmt.background() if highlight else fmt.foreground()
+            c=brush.color() if brush.style()!=Qt.BrushStyle.NoBrush else None
+            b.setIcon(colour_icon(c,highlight,theme.text))
+
+    def apply_text_colour(self,colour,highlight=False):
+        if ed:=self.editor():
+            fmt=QTextCharFormat()
+            brush=QBrush(QColor(colour)) if colour is not None else QBrush(Qt.BrushStyle.NoBrush)
+            if highlight:fmt.setBackground(brush)
+            else:fmt.setForeground(brush)
+            ed.mergeCurrentCharFormat(fmt)
+            ed.setFocus()
+            self.sync_colour_controls(ed)
+
     def text_color(self,highlight=False):
         if ed:=self.editor():
-            c=QColorDialog.getColor(QColor("#f5d98b" if highlight else "#19382e"),self)
-            if c.isValid():
-                (ed.setTextBackgroundColor if highlight else ed.setTextColor)(c); ed.setFocus()
+            brush=ed.currentCharFormat().background() if highlight else ed.currentCharFormat().foreground()
+            initial=brush.color() if brush.style()!=Qt.BrushStyle.NoBrush else QColor("#fff176" if highlight else "#18232f")
+            c=QColorDialog.getColor(initial,self,"Highlight colour" if highlight else "Text colour")
+            if c.isValid():self.apply_text_colour(c,highlight)
 
     def insert_image(self):
         if ed:=self.editor():
@@ -1199,7 +1253,10 @@ class MainWindow(QMainWindow):
         QApplication.instance().setStyleSheet(theme_styles(self.theme))
         for i in range(self.tabs.count()):self.tabs.widget(i).set_theme(self.theme)
         for b,name in self.ribbon_icons:b.setIcon(ribbon_icon(name,get_theme(self.theme).accent))
-        if self.editor():self.paper_preview.update_page(self.editor().page,get_theme(self.theme))
+        for highlight,b in self.colour_buttons.items():self.refresh_colour_menu(b,highlight)
+        if self.editor():
+            self.sync_colour_controls(self.editor())
+            self.paper_preview.update_page(self.editor().page,get_theme(self.theme))
 
     def set_theme(self,name,persist=True):
         self.theme=get_theme(name).name

@@ -6,9 +6,9 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PySide6.QtCore import Qt, QSettings, QTimer
 from PySide6.QtGui import QImage, QColor, QTextCursor, QFont
-from PySide6.QtPrintSupport import QPrinter
+from PySide6.QtPrintSupport import QPrinter, QPrintDialog, QPrintPreviewDialog
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QPushButton
 from nexapage.app import Editor, MainWindow, create_app, FONT_NAME, RTL
 from nexapage.document import open_document, save_document
 
@@ -78,6 +78,71 @@ class EditorTests(unittest.TestCase):
             for i in range(window.tabs.count()):
                 window.tabs.widget(i).editor.document().setModified(False)
             window.close();self.app.processEvents()
+
+    def test_home_colour_palettes_preserve_format_and_roundtrip(self):
+        root=Path(self.tmp.name)/"colours"
+        window=MainWindow(settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat),data_dir=root/"data",restore_recovery=False)
+        try:
+            window.show();self.app.processEvents()
+            ed=window.editor();ed.setPlainText("اردو English")
+            cursor=ed.textCursor();cursor.setPosition(0);cursor.setPosition(4,QTextCursor.MoveMode.KeepAnchor);ed.setTextCursor(cursor)
+            window.char_format(bold=True)
+            def choose(highlight,label):
+                button=window.colour_buttons[highlight]
+                self.assertTrue(button.isVisible())
+                next(a for a in button.menu().actions() if a.text()==label).trigger()
+            choose(False,"Red");choose(True,"Yellow")
+            self.assertEqual(ed.textCursor().selectedText(),"اردو")
+            self.assertIn("color:#be263b",ed.toHtml())
+            self.assertIn("background-color:#fff176",ed.toHtml())
+            self.assertIn("font-weight:700",ed.toHtml())
+            p=root/"colours.nxp";save_document(p,ed.toHtml(),ed.page)
+            html,_=open_document(p);reopened=Editor("System / English",FONT_NAME,20,RTL);reopened.setHtml(html)
+            self.assertIn("color:#be263b",reopened.toHtml())
+            self.assertIn("background-color:#fff176",reopened.toHtml())
+            self.assertEqual(reopened.toPlainText(),"اردو English")
+            choose(True,"No highlight");self.assertNotIn("background-color:#fff176",ed.toHtml())
+            self.assertIn("color:#be263b",ed.toHtml())
+            ed.undo();self.assertIn("background-color:#fff176",ed.toHtml())
+            ed.redo();self.assertNotIn("background-color:#fff176",ed.toHtml())
+            cursor=ed.textCursor();cursor.setPosition(0);cursor.setPosition(4,QTextCursor.MoveMode.KeepAnchor);ed.setTextCursor(cursor)
+            choose(False,"Default text colour")
+            self.assertNotIn("color:#be263b",ed.toHtml());self.assertIn("font-weight:700",ed.toHtml())
+            with patch.object(QColorDialog,"getColor",return_value=QColor("#235a91")):
+                choose(False,"More colours…")
+            self.assertIn("color:#235a91",ed.toHtml())
+            cursor=ed.textCursor();cursor.movePosition(QTextCursor.MoveOperation.End);ed.setTextCursor(cursor)
+            choose(True,"Mint");ed.insertPlainText(" test");self.assertIn("background-color:#b6efb7",ed.toHtml())
+        finally:
+            window.editor().document().setModified(False);window.close();self.app.processEvents()
+
+    def test_home_print_and_preview_actions(self):
+        root=Path(self.tmp.name)/"printing"
+        window=MainWindow(settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat),data_dir=root/"data",restore_recovery=False)
+        try:
+            window.resize(1020,750);window.show();self.app.processEvents()
+            home=window.ribbon.widget(0)
+            buttons={b.text():b for b in home.findChildren(QPushButton)}
+            ed=window.editor();ed.insertPlainText("اردو — Print")
+            for label in ("Print","Print preview","PDF"):
+                self.assertTrue(buttons[label].isVisible())
+                self.assertLessEqual(buttons[label].geometry().right(),home.width())
+            with patch.object(QPrintDialog,"exec",return_value=QDialog.DialogCode.Accepted) as dialog, patch.object(window,"print_layout") as render:
+                buttons["Print"].click();dialog.assert_called_once();render.assert_called_once()
+                self.assertIs(render.call_args.args[0],ed)
+            with patch.object(QPrintDialog,"exec",return_value=QDialog.DialogCode.Rejected), patch.object(window,"print_layout") as render:
+                buttons["Print"].click();render.assert_not_called()
+            def preview(dialog):
+                dialog.paintRequested.emit(window.printer(ed))
+                return QDialog.DialogCode.Rejected
+            with patch.object(QPrintPreviewDialog,"exec",preview), patch.object(window,"print_layout") as render:
+                buttons["Print preview"].click();render.assert_called_once()
+                self.assertIs(render.call_args.args[0],ed)
+            printer=window.printer(ed);printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            pdf=root/"printed.pdf";printer.setOutputFileName(str(pdf));window.print_layout(ed,printer)
+            self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+        finally:
+            window.editor().document().setModified(False);window.close();self.app.processEvents()
 
     def test_isolated_recovery_does_not_prompt_or_remove_snapshot(self):
         root=Path(self.tmp.name)/"recovery-isolation"

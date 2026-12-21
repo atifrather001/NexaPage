@@ -1,4 +1,4 @@
-# NexaPage 0.2.3 — publishing capability comparison
+# NexaPage 0.2.4 — publishing capability comparison
 
 Reference: [InPage Urdu 4.1 feature list](https://inpage.com/?page_id=28),
 [InPage's publishing capabilities](https://inpage.com/), and
@@ -7,7 +7,7 @@ This is an independent development comparison, not a certification of
 compatibility or an exhaustive inventory of every edition. NexaPage's statuses
 describe its current source implementation, not a signed production release.
 
-| Capability | InPage Urdu | NexaPage 0.2.3 |
+| Capability | InPage Urdu | NexaPage 0.2.4 |
 |---|---|---|
 | Urdu, Arabic and mixed-direction writing | Mature multilingual typesetting | Implemented Unicode text editing; extended language-specific testing needed |
 | Nastaliq and Naskh fonts | Specialized InPage font families | Bundled Noto fonts, system fonts and licensed TTF/OTF import |
@@ -15,8 +15,8 @@ describe its current source implementation, not a signed production release.
 | Keyboard input | In-app and user-defined keyboards | Phonetic Urdu, Arabic, system keyboard and on-screen keys; custom layouts not yet supported |
 | Roman Urdu | Word completion advertised; equivalent letter-to-Urdu workflow not established from cited sources | Offline Roman Urdu candidates, inflections, typo suggestions and local preferences |
 | Spellchecking and correction | Spellcheck and autocorrection | Implemented dictionary-based proofing; contextual grammar not yet supported |
-| Text editing and formatting | Rich editing, lists and multi-level history | Rich text, single-level lists, undo/redo, find and replace |
-| Page setup, margins, rulers | Publishing layout tools | Paper settings, rulers, zoom and PDF/print pagination; live multi-page layout missing |
+| Text editing and formatting | Rich editing, lists and multi-level history | Rich text, accessible text colour/highlight palettes, single-level lists, undo/redo, find and replace |
+| Page setup, margins, rulers | Publishing layout tools | Paper settings, rulers, zoom, native Print and Print preview, and PDF/print pagination; live multi-page layout missing |
 | Linked frames and columns | Linked text boxes and columns | Missing |
 | Styles | Paragraph and character styles | Basic paragraph presets; reusable style-sheet management missing |
 | Master pages, sections, running headings, page numbering | Supported | Missing |
