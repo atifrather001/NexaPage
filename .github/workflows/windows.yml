@@ -27,11 +27,13 @@ jobs:
             requirements-build.txt
       - name: Test source and create native Windows package
         shell: pwsh
-        run: ./scripts/build_windows.ps1
+        run: ./scripts/build_windows.ps1 -TestInstall
       - uses: actions/upload-artifact@v4
         with:
           name: NexaPage-Windows-x64
-          path: dist/NexaPage-*-Windows-x64.zip
+          path: |
+            dist/NexaPage-*-Windows-x64.zip
+            dist/NexaPage-*-Windows-x64-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -53,6 +55,6 @@ jobs:
         run: |
           VERSION=$(python3 -c 'from nexapage import __version__; print(__version__)')
           test "${GITHUB_REF_NAME}" = "v${VERSION}"
-          sha256sum release/*.zip > release/SHA256SUMS.txt
+          (cd release && sha256sum *.zip *-Setup.exe > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" release/* --verify-tag --draft --prerelease \
-            --title "NexaPage $VERSION" --notes "Development preview. Windows x64 portable package. Review licenses and test on Windows before publishing; attach separately built Mac Studio arm64 DMG."
+            --title "NexaPage $VERSION" --notes "Development preview. Windows x64 setup and portable packages. Review licenses and test on Windows before publishing; attach separately built Mac Studio arm64 DMG."

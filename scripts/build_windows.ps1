@@ -1,3 +1,4 @@
+param([switch]$TestInstall)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 function Assert-Exit { if ($LASTEXITCODE -ne 0) { throw "Command failed: $LASTEXITCODE" } }
@@ -18,3 +19,4 @@ $zip = "dist/NexaPage-$version-Windows-x64.zip"
 Compress-Archive -Path dist/NexaPage -DestinationPath $zip -Force
 Get-FileHash $zip -Algorithm SHA256 | Format-List
 Write-Host "Created $zip (unsigned development build)"
+& "$PSScriptRoot/build_windows_installer.ps1" -Payload "dist/NexaPage" -Version $version -OutputDirectory "dist" -TestInstall:$TestInstall

@@ -130,12 +130,21 @@ The native spelling dictionary, frequency list, and Nexanasikh vocabulary are
 separate licensed data resources documented in
 [nexapage/assets/language/NOTICE.md](nexapage/assets/language/NOTICE.md).
 
+## Download NexaPage
+
+[Latest public release](https://github.com/atifrather001/NexaPage/releases/latest)
+— choose the Apple Silicon DMG or Windows x64 Setup installer (a portable ZIP
+is also provided). The Windows setup installs to your current user's Programs
+folder and creates a Start Menu shortcut, optional desktop shortcut, and
+Windows Settings uninstall registration. Setup and app remain unsigned
+development builds.
+
 ## Build Windows x64 on GitHub
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
-workflow run creates a portable Windows x64 ZIP in Actions artifacts. Tags
+workflow run creates both a Windows x64 Setup.exe and portable ZIP in Actions artifacts. Tags
 matching `v0.2.3` (the application version) create a draft prerelease containing
-the tested ZIP and SHA-256 checksum. Do not publish a draft before completing
+the tested installer and ZIP with SHA-256 checksums. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
 Windows ARM64 packaging is a separate future validation task.

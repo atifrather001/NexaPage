@@ -1,0 +1,98 @@
+name: Windows installer for published release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/backfill-windows-setup.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published NexaPage release tag
+        required: true
+        default: v0.2.3
+
+permissions:
+  contents: read
+
+jobs:
+  package-released-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+      portable_digest: ${{ steps.package.outputs.portable_digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test installer from exact published portable package
+        id: package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.2.3' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid release tag.' }
+          $version = $tag.Substring(1)
+          $zipName = "NexaPage-$version-Windows-x64.zip"
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.draft) { throw 'Expected a published release.' }
+          $source = $release.assets | Where-Object { $_.name -eq $zipName }
+          if (-not $source -or $source.digest -notmatch '^sha256:[a-fA-F0-9]{64}$') { throw 'Missing portable asset or verified digest.' }
+          $staging = Join-Path $env:RUNNER_TEMP 'nexapage-release-payload'
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $zipName --dir $staging
+          if ($LASTEXITCODE -ne 0) { throw 'Portable package download failed.' }
+          $zip = Join-Path $staging $zipName
+          $digest = "sha256:" + (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne $source.digest) { throw 'Portable package SHA-256 mismatch.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $staging 'expanded')
+          $bundle = Join-Path $staging 'expanded/NexaPage'
+          ./scripts/build_windows_installer.ps1 -Payload $bundle -Version $version -OutputDirectory 'dist/setup' -TestInstall
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "portable_digest=$digest" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaPage-Windows-Setup
+          path: |
+            dist/setup/*-Setup.exe
+            dist/setup/SHA256SUMS-Windows-Setup.txt
+          if-no-files-found: error
+
+  attach-tested-installer:
+    needs: package-released-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaPage-Windows-Setup
+          path: setup
+      - name: Attach installer without replacing existing release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.package-released-windows.outputs.tag }}
+          PORTABLE_DIGEST: ${{ needs.package-released-windows.outputs.portable_digest }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          version="${tag#v}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          echo "$release" | jq -e '.draft == false and (.immutable != true)' >/dev/null
+          portable="$(echo "$release" | jq -r --arg name "NexaPage-$version-Windows-x64.zip" '.assets[] | select(.name == $name) | .digest')"
+          test "$portable" = "$PORTABLE_DIGEST"
+          cd setup
+          sha256sum -c SHA256SUMS-Windows-Setup.txt
+          for file in "NexaPage-$version-Windows-x64-Setup.exe" SHA256SUMS-Windows-Setup.txt; do
+            old_digest="$(echo "$release" | jq -r --arg name "$file" '.assets[] | select(.name == $name) | .digest')"
+            if [[ -n "$old_digest" ]]; then
+              test "$old_digest" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+              echo "Already attached: $file"
+            else
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets

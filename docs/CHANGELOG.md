@@ -1,5 +1,12 @@
 # Changelog
 
+## Installer packaging update (0.2.3)
+
+- Native Windows Setup.exe alongside the portable ZIP; Start Menu shortcut,
+  optional desktop shortcut, per-user installation and Windows uninstall.
+- Installer jobs test the installed application, upgrade and uninstall without
+  deleting unrelated user files. Backfill uses the verified published ZIP.
+
 ## 0.2.3 — Workspace themes and Roman Urdu correction
 
 - Recognises informal nasal verb forms including ayong → آؤں and ayonga → آؤں گا.
