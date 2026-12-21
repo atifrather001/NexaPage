@@ -96,6 +96,80 @@ class UrduLanguageTests(unittest.TestCase):
         QTest.keyClick(e,Qt.Key.Key_Return)
         self.assertEqual(e.toPlainText(),"ملنے\n")
 
+    def test_informal_future_and_typo_suggestions(self):
+        for roman,urdu in {
+            "ayong":"آؤں","aayong":"آؤں","ayonga":"آؤں گا","ayongi":"آؤں گی",
+            "aayoon":"آؤں","aoun":"آؤں","aon":"آؤں","jaong":"جاؤں",
+            "jaoun":"جاؤں","jayonga":"جاؤں گا","karonga":"کروں گا",
+            "milongi":"ملوں گی","peeyonga":"پیوں گا",
+        }.items():
+            with self.subTest(roman=roman):
+                self.assertEqual(self.engine.lookup(roman).choices[0],urdu)
+                self.assertTrue(self.engine.lookup(roman).automatic)
+                self.assertEqual(starter_lookup(roman).choices[0],urdu)
+        self.assertEqual(self.engine.convert_text("kal mein aap ke ghar ayong ga"),
+                         "کل میں آپ کے گھر آؤں گا")
+        self.assertEqual(self.engine.convert_text("kal mein aap ke ghar ayonga"),
+                         "کل میں آپ کے گھر آؤں گا")
+        # A transposition in a known Roman form is offered but not silently
+        # applied. Preserve unrelated English and URLs.
+        typo=self.engine.lookup("mialnay")
+        self.assertIn("ملنے",typo.choices)
+        self.assertFalse(typo.automatic)
+        self.assertFalse(self.engine.lookup("unknownword").automatic)
+
+    def test_revisit_unconverted_word(self):
+        root=Path(self.tmp.name)/"revisit"
+        w=MainWindow(settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat),
+                     data_dir=root/"data",restore_recovery=False)
+        w.engine=self.engine;w.show();self.app.processEvents()
+        e=w.editor()
+        try:
+            QTest.keyClicks(e,"kal mein aap ke ghar ayong ga ")
+            self.assertEqual(e.toPlainText(),"کل میں آپ کے گھر آؤں گا ")
+            # Reproduce the screenshot in an already saved document with a
+            # Latin word selected; emoji ensures correct UTF-16 offsets.
+            e.setPlainText("😀 کل میں آپ کے گھر ayong گا")
+            prefix="😀 کل میں آپ کے گھر "
+            start=len(prefix.encode("utf-16-le"))//2
+            c=e.textCursor();c.setPosition(start);c.setPosition(start+5,QTextCursor.MoveMode.KeepAnchor);e.setTextCursor(c)
+            self.assertEqual(w.visible_candidates[0],"آؤں")
+            self.assertIn("Replace word",w.suggest_info.text())
+            w.pick_candidate(0)
+            self.assertEqual(e.toPlainText(),"😀 کل میں آپ کے گھر آؤں گا")
+            e.undo();self.assertEqual(e.toPlainText(),"😀 کل میں آپ کے گھر ayong گا")
+            # Clicking within a missed word also offers the full word.
+            c=e.textCursor();c.setPosition(start+2);e.setTextCursor(c)
+            self.assertEqual(w.visible_candidates[0],"آؤں")
+            QTest.keyClick(e,Qt.Key.Key_Tab)
+            self.assertEqual(e.toPlainText(),"😀 کل میں آپ کے گھر آؤں گا")
+            # Keep English with a selected word must not delete the word.
+            e.setPlainText("test")
+            c=e.textCursor();c.select(QTextCursor.SelectionType.Document);e.setTextCursor(c)
+            w.keep_roman();self.assertEqual(e.toPlainText(),"test")
+            e.setPlainText("example.com")
+            c=e.textCursor();c.setPosition(4);e.setTextCursor(c)
+            self.assertEqual(w.visible_candidates,[])
+        finally:
+            e.document().setModified(False);w.close()
+
+    def test_keyboard_candidate_shortcuts(self):
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL)
+        QTest.keyClicks(e,"chacha")
+        QTest.keyClick(e,Qt.Key.Key_Tab)
+        self.assertEqual(e.toPlainText(),"چچا ")
+        e.clear();QTest.keyClicks(e,"mein")
+        candidates=e.roman_result("mein").choices
+        self.assertGreaterEqual(len(candidates),2)
+        QTest.keyClick(e,Qt.Key.Key_2,Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(e.toPlainText(),candidates[1]+" ")
+        self.assertEqual(e.lexicon["mein"],candidates[1])
+        # A shortcut on an existing word replaces it without adding spaces.
+        e.setPlainText("😀 mein گھر")
+        c=e.textCursor();c.setPosition(3);c.setPosition(7,QTextCursor.MoveMode.KeepAnchor);e.setTextCursor(c)
+        QTest.keyClick(e,Qt.Key.Key_1,Qt.KeyboardModifier.MetaModifier)
+        self.assertEqual(e.toPlainText(),"😀 "+candidates[1]+" گھر")
+
     def test_actual_editor_boundaries_and_manual_choice(self):
         e=Editor("Roman Urdu",FONT_NAME,20,RTL)
         QTest.keyClicks(e,"kal mausam saaf hoga ")

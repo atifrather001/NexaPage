@@ -267,7 +267,7 @@ INFLECTED = {
     "milain":"ملیں", "milein":"ملیں", "milen":"ملیں", "milayn":"ملیں",
     "milengay":"ملیں گے", "milenge":"ملیں گے",
     "parhney":"پڑھنے", "padhney":"پڑھنے",
-    "koshish":"کوشش", "koshishain":"کوششیں", "mushkilat":"مشکلات",
+    "chacha":"چچا", "chachaa":"چچا", "mohbat":"محبت", "smjhna":"سمجھنا", "koshish":"کوشش", "koshishain":"کوششیں", "mushkilat":"مشکلات",
     "khairiyat":"خیریت", "kheriyat":"خیریت", "subha":"صبح",
     "jitna":"جتنا", "jitni":"جتنی", "jitne":"جتنے",
     "utna":"اتنا", "utni":"اتنی", "utne":"اتنے",
@@ -326,6 +326,33 @@ VERB_SPELLINGS = {
     "azmana":"آزمانا", "aazmana":"آزمانا", "sakna":"سکنا",
 }
 
+# Common informal first-person spellings, with the nasal verb separate
+# from گا/گی as well as joined spellings (ayong ga, ayonga, ayongi).
+# The final g in these specific shortened forms is not a second گا.
+NASAL_FAMILIES = (
+    ("آؤں", ("aon", "aaon", "aoun", "aaoun", "aoon", "aaoon", "aun", "aaun",
+             "ayon", "aayon", "ayoun", "aayoun", "ayoon", "aayoon")),
+    ("جاؤں", ("jaon", "jaaon", "jaoun", "jaaoun", "jaoon", "jaaoon", "jaun", "jaaun",
+               "jayon", "jaayon", "jayoon", "jaayoon")),
+    ("کھاؤں", ("khaon", "khaaon", "khaoun", "khaaoun", "khaoon", "khaaoon",
+                "khaun", "khaaun", "khayon", "khaayon", "khayoon")),
+    ("پیوں", ("piyoon", "piyun", "piyon", "peeyoon", "peeyon")),
+    ("دوں", ("doon", "doun")),
+    ("لوں", ("loon", "loun")),
+)
+for _urdu, _spellings in NASAL_FAMILIES:
+    for _roman in _spellings:
+        INFLECTED.setdefault(_roman, _urdu)
+        INFLECTED.setdefault(_roman + "ga", _urdu + " گا")
+        INFLECTED.setdefault(_roman + "gi", _urdu + " گی")
+# Treat these familiar clipped forms as the verb, not as a whole future
+# phrase; the user may already have typed a separate گا or گی.
+INFLECTED.update({k:"آؤں" for k in ("ayong", "aayong", "aong", "aaong", "ayoung", "aayoung")})
+INFLECTED.update({k:"جاؤں" for k in ("jaong", "jaaong", "jayong", "jaayong")})
+INFLECTED.update({"aayonga":"آؤں گا", "ayonga":"آؤں گا", "aayongi":"آؤں گی",
+                  "ayongi":"آؤں گی", "aayoungga":"آؤں گا", "aayounggi":"آؤں گی",
+                  "ayoungga":"آؤں گا", "ayounggi":"آؤں گی"})
+
 def normalise_urdu(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(_NORMALIZE)
     return re.sub(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]", "", text)
@@ -354,6 +381,9 @@ _ROMAN_TABLE=str.maketrans(_RMAP)
 
 def romanised(word: str) -> str:
     return word.translate(_ROMAN_TABLE)
+
+def deletions(word):
+    return {word[:i]+word[i+1:] for i in range(len(word))}
 
 def edit_distance(a: str, b: str) -> int:
     """Optimal string alignment distance including adjacent transposition."""
@@ -434,7 +464,7 @@ def curated_vocabulary(directory=ASSETS):
                 for future in ("ge", "gay", "gey"):
                     generated[stem + suffix + future].add(urdu + "یں گے")
                 generated[stem + suffix + "gi"].add(urdu + "یں گی")
-            for suffix in ("un", "oon", "oun"):
+            for suffix in ("un", "oon", "oun", "on"):
                 generated[stem + suffix].add(urdu + "وں")
                 generated[stem + suffix + "ga"].add(urdu + "وں گا")
                 generated[stem + suffix + "gi"].add(urdu + "وں گی")
@@ -508,6 +538,13 @@ class UrduLanguage:
         self.aliases=defaultdict(list)
         for key,values in self.roman.items():
             self.aliases[roman_shape(key)].append((key,values[0]))
+        # One-edit spelling index over curated Roman forms. This catches
+        # dropped/extra/reversed letters even if the consonant skeleton changed.
+        self.typo_index=defaultdict(set)
+        for key in self.roman:
+            if len(key)>=3 and key.isascii() and key.isalpha():
+                for variant in deletions(key):
+                    self.typo_index[variant].add(key)
         self.index=defaultdict(list)
         for w in self.words:
             if w in CORRECTIONS or len(w)<2:continue
@@ -530,6 +567,22 @@ class UrduLanguage:
             if not self.known(m.group()):
                 yield Issue(m.start(),m.end(),m.group())
 
+    def typo_candidates(self, key):
+        if not 4<=len(key)<=32 or not key.isalpha():return ()
+        neighbours=set(self.typo_index.get(key,()))
+        for variant in deletions(key):
+            neighbours.update(self.typo_index.get(variant,()))
+            if variant in self.roman:neighbours.add(variant)
+        scored={}
+        for spelling in neighbours:
+            if edit_distance(key,spelling)!=1:continue
+            word=self.roman[spelling][0]
+            if not ending_compatible(key,word):continue
+            frequency=sum(math.log1p(self.freq.get(w,0)) for w in word.split())
+            score=(-frequency, word)
+            scored[word]=min(score,scored.get(word,score))
+        return tuple(sorted(scored,key=scored.get)[:6])
+
     @lru_cache(maxsize=4096)
     def _lookup(self, key: str) -> RomanResult:
         explicit=self.roman.get(key)
@@ -546,7 +599,7 @@ class UrduLanguage:
         if len(key)<3 or len(key)>40 or not re.fullmatch("[a-z']+",key):
             return RomanResult((),False,"")
         sig=skeleton(key)
-        if len(sig)<2:return RomanResult((),False,"")
+        near=self.typo_candidates(key)
         ranked=[]
         for word,rep in self.index.get(sig,[])[:250]:
             # Short vowels are normally unwritten, and consonant skeleton
@@ -563,12 +616,14 @@ class UrduLanguage:
                     score+=0.5
             ranked.append((score,dist,word))
         ranked.sort()
-        choices=tuple(x[2] for x in ranked[:6])
+        # Put nearby trusted mappings before broad unvetted dictionary
+        # guesses, but require explicit selection for typo suggestions.
+        choices=tuple(dict.fromkeys([*near,*(x[2] for x in ranked[:6])]))[:6]
         # Unvetted skeleton matches are suggestions, never automatic. Their
         # stripped vowels cannot reliably distinguish names, English or verbs.
         automatic=False
         if choices:
-            return RomanResult(choices,automatic,"Phonetic dictionary")
+            return RomanResult(choices,automatic,"Spelling suggestions" if near else "Phonetic dictionary")
         # An unfamiliar name may not appear in the dictionary. A phonetic
         # approximation is displayed only, never automatically committed.
         approximate=self.approximate(key)

@@ -5,11 +5,14 @@ import unittest
 import zipfile
 import json
 from pathlib import Path
+from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PySide6.QtCore import Qt,QSettings
 from PySide6.QtGui import QTextCursor
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDialog, QToolButton
+from nexapage.themes import THEMES,get_theme
 from nexapage.app import MainWindow,create_app
 from nexapage.document import PageSettings,open_document,save_document
 from nexapage.keyboard import candidates,ROMAN
@@ -85,6 +88,35 @@ class WorkspaceTests(unittest.TestCase):
         p.setOutputFormat(QPrinter.OutputFormat.PdfFormat);p.setOutputFileName(str(pdf))
         self.window.print_layout(self.ed,p)
         self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+
+    def test_themes_are_distinct_and_non_destructive(self):
+        self.assertEqual(get_theme("Dark").name,"Midnight Sapphire")
+        self.assertEqual(get_theme("Light").name,"Polar Pearl")
+        self.ed.setPlainText("اردو — English")
+        self.ed.document().setModified(False)
+        before=self.ed.toHtml()
+        desks=set()
+        for t in THEMES:
+            with self.subTest(theme=t.name):
+                self.window.set_theme(t.name)
+                self.assertEqual(self.window.settings.value("theme"),t.name)
+                self.assertEqual(self.window.current_canvas().colors["desk"],t.desk)
+                self.assertEqual(self.ed.toHtml(),before)
+                self.assertFalse(self.ed.document().isModified())
+                desks.add(t.desk)
+        self.assertEqual(len(desks),8)
+        original=self.window.theme
+        # Exercise the actual gallery without relying on a native modal loop.
+        def preview_and_cancel(dialog):
+            dialog.show();self.app.processEvents()
+            cards=[b for b in dialog.findChildren(QToolButton) if b.objectName()=="themeCard"]
+            self.assertEqual(len(cards),8)
+            cards[1].click();self.assertEqual(self.window.theme,THEMES[1].name)
+            self.assertEqual(self.window.settings.value("theme"),original)
+            dialog.reject();return QDialog.DialogCode.Rejected
+        with patch.object(QDialog,"exec",preview_and_cancel):self.window.show_themes()
+        self.assertEqual(self.window.theme,original)
+        self.assertEqual(self.ed.toHtml(),before)
 
     def test_legacy_document_and_dictionary(self):
         path=Path(self.tmp.name)/"legacy.nxp";save_document(path,"<p>اردو</p>",PageSettings())

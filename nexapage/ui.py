@@ -3,13 +3,14 @@ from PySide6.QtCore import Qt, QRectF, QPointF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPainterPath, QFont
 from PySide6.QtWidgets import QWidget
 from .document import PAPER_MM
+from .themes import get_theme
 
-def icon(name, dark=True):
+def icon(name, colour="#b9d7ff"):
     # Draw monochrome device-independent ribbon symbols; the product's own
     # supplied logo remains the application icon.
     pix=QPixmap(44,44);pix.fill(Qt.GlobalColor.transparent);pix.setDevicePixelRatio(2)
     p=QPainter(pix);p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(QPen(QColor("#b9d7ff" if dark else "#426a9d"),1.45,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+    p.setPen(QPen(QColor(colour),1.45,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
     def line(a,b,c,d):p.drawLine(QPointF(a,b),QPointF(c,d))
     def rect(x,y,w,h):p.drawRoundedRect(QRectF(x,y,w,h),1.7,1.7)
     def path(points):
@@ -45,24 +46,51 @@ def icon(name, dark=True):
 class PaperPreview(QWidget):
     """Show the actual paper orientation and proportional writable margins."""
     def __init__(self,parent=None):
-        super().__init__(parent);self.setFixedHeight(82);self.page=None;self.dark=True
+        super().__init__(parent);self.setFixedHeight(82);self.page=None;self.theme=get_theme("Dark")
         self.setToolTip("Preview of the paper size and printable area")
-    def update_page(self,page,dark):
-        self.page=page;self.dark=dark;self.update()
+    def update_page(self,page,theme):
+        self.page=page;self.theme=theme;self.update()
     def paintEvent(self,event):
         if not self.page:return
         p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor("#111b2c" if self.dark else "#e3eaf5"));p.drawRoundedRect(QRectF(self.rect()).adjusted(0,0,-1,-1),7,7)
+        p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor(self.theme.desk));p.drawRoundedRect(QRectF(self.rect()).adjusted(0,0,-1,-1),7,7)
         w,h=PAPER_MM[self.page.size]
         if self.page.landscape:w,h=h,w
         scale=min(64/h,100/w);pw,ph=w*scale,h*scale
         x=18+(100-pw)/2;y=(self.height()-ph)/2
         p.setBrush(QColor("#fffefa"));p.drawRoundedRect(QRectF(x,y,pw,ph),1.8,1.8)
         l,t,r,b=[v*scale for v in self.page.margins_mm()]
-        p.setPen(QPen(QColor("#6694d2"),1,Qt.PenStyle.DashLine))
+        p.setPen(QPen(QColor(self.theme.accent),1,Qt.PenStyle.DashLine))
         p.setBrush(QColor("#e2ebfa"));p.drawRect(QRectF(x+l,y+t,pw-l-r,ph-t-b))
-        p.setPen(QColor("#d9e7fc" if self.dark else "#1d385c"));p.setFont(QFont("Arial",10,QFont.Weight.DemiBold))
+        p.setPen(QColor(self.theme.text));p.setFont(QFont("Arial",10,QFont.Weight.DemiBold))
         p.drawText(QRectF(126,14,self.width()-130,25),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,self.page.size)
-        p.setFont(QFont("Arial",9));p.setPen(QColor("#9fb1ca" if self.dark else "#506680"))
+        p.setFont(QFont("Arial",9));p.setPen(QColor(self.theme.muted))
         p.drawText(QRectF(126,38,self.width()-130,29),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,"Landscape" if self.page.landscape else "Portrait")
         p.end()
+
+
+def theme_thumbnail(theme):
+    """Miniature of the actual workspace palette, not a generic colour swatch."""
+    pix=QPixmap(332,200);pix.setDevicePixelRatio(2);pix.fill(Qt.GlobalColor.transparent)
+    p=QPainter(pix);p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def box(x,y,w,h,colour,r=0):
+        p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor(colour))
+        p.drawRoundedRect(QRectF(x,y,w,h),r,r)
+    box(0,0,166,100,theme.border,7)
+    box(1,1,164,98,theme.bg,6)
+    box(2,2,162,20,theme.panel,5)
+    box(8,7,9,9,theme.accent,2);box(21,9,35,4,theme.text,2)
+    box(124,7,34,10,theme.primary,3)
+    box(2,23,162,15,theme.panel)
+    for i in range(6):box(7+20*i,27,16,7,theme.raised,2)
+    box(2,39,30,58,theme.panel);box(134,39,30,58,theme.panel)
+    box(35,39,96,58,theme.desk)
+    box(36,40,94,5,theme.ruler)
+    for i in range(4):
+        box(7,45+i*10,19,3,theme.muted,1)
+        box(140,45+i*10,18,3,theme.border,1)
+    box(56,49,54,45,"#101318",1)
+    box(54,47,54,45,"#fffefa",1)
+    box(77,54,25,3,"#24334a",1);box(63,61,39,2,"#607080",1)
+    box(63,66,39,2,"#607080",1);box(75,71,27,2,"#607080",1)
+    p.end();return QIcon(pix)

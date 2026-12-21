@@ -4,6 +4,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QFont
 from PySide6.QtWidgets import (QFrame, QGraphicsScene, QGraphicsView, QHBoxLayout,
                               QSizePolicy, QVBoxLayout, QWidget)
 from .document import PAPER_MM
+from .themes import get_theme
 
 
 class Ruler(QWidget):
@@ -117,8 +118,8 @@ class PageCanvas(QWidget):
         self.apply_page()
 
     def set_theme(self, theme):
-        self.colors = ({"desk":"#202b3d","ruler":"#182437","margin":"#30445d","tick":"#c1cddd"}
-                       if theme=="Dark" else {"desk":"#dbe2ed","ruler":"#e8edf5","margin":"#c4d2e5","tick":"#425571"})
+        palette=get_theme(theme)
+        self.colors={"desk":palette.desk,"ruler":palette.ruler,"margin":palette.margin,"tick":palette.muted}
         self.scene.setBackgroundBrush(QColor(self.colors["desk"]))
         self.corner.setStyleSheet("background:"+self.colors["ruler"])
         self.update_rulers()

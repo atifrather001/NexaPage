@@ -1,0 +1,42 @@
+# NexaPage 0.2.3 — publishing capability comparison
+
+Reference: [InPage Urdu 4.1 feature list](https://inpage.com/?page_id=28),
+[InPage's publishing capabilities](https://inpage.com/), and
+[InPage 4.1 manual supplement](https://inpage.com/assets/pdfs/InPage4.1_Features.pdf).
+This is an independent development comparison, not a certification of
+compatibility or an exhaustive inventory of every edition. NexaPage's statuses
+describe its current source implementation, not a signed production release.
+
+| Capability | InPage Urdu | NexaPage 0.2.3 |
+|---|---|---|
+| Urdu, Arabic and mixed-direction writing | Mature multilingual typesetting | Implemented Unicode text editing; extended language-specific testing needed |
+| Nastaliq and Naskh fonts | Specialized InPage font families | Bundled Noto fonts, system fonts and licensed TTF/OTF import |
+| Nastaliq kerning, elongation, alternate glyph shapes | Specialized typographic controls | Partial: standard Qt/OpenType shaping, no equivalent specialist controls |
+| Keyboard input | In-app and user-defined keyboards | Phonetic Urdu, Arabic, system keyboard and on-screen keys; custom layouts not yet supported |
+| Roman Urdu | Word completion advertised; equivalent letter-to-Urdu workflow not established from cited sources | Offline Roman Urdu candidates, inflections, typo suggestions and local preferences |
+| Spellchecking and correction | Spellcheck and autocorrection | Implemented dictionary-based proofing; contextual grammar not yet supported |
+| Text editing and formatting | Rich editing, lists and multi-level history | Rich text, single-level lists, undo/redo, find and replace |
+| Page setup, margins, rulers | Publishing layout tools | Paper settings, rulers, zoom and PDF/print pagination; live multi-page layout missing |
+| Linked frames and columns | Linked text boxes and columns | Missing |
+| Styles | Paragraph and character styles | Basic paragraph presets; reusable style-sheet management missing |
+| Master pages, sections, running headings, page numbering | Supported | Missing |
+| Footnotes/endnotes | Supported | Missing |
+| Contents and index | Supported | Live navigation outline only; generated contents/index missing |
+| Image and object layout | Picture manipulation and object layout | Inline images and basic tables; floating objects and image adjustment missing |
+| Symbols and Quranic assets | Expanded symbol and Quran resources | Basic symbol insertion; no integrated Quran glossary or clip art |
+| Export | PDF, raster/vector page export, EPUB (varies by version) | PDF, HTML and Unicode text; no production export suite or EPUB |
+| Existing .inp documents | Native format | No import/export; independent .nxp format |
+| Desktop platform | Windows documented | Windows x64 build workflow; Apple Silicon Mac build script |
+| Appearance / license | Commercial product; theme parity not established | MIT source, separately licensed fonts/data, eight integrated themes |
+
+## Development priorities
+
+1. Strengthen contextual Roman Urdu and proofing with authentic sentence tests.
+2. Implement genuine editable pagination, page breaks and reusable headers/footers.
+3. Add linked text frames, newspaper columns and floating objects.
+4. Implement styles, section numbering, notes, contents and book navigation.
+5. Improve Nastaliq typography and interoperability, then validate print-ready
+   export and release packaging on both platforms.
+
+NexaPage does not reproduce InPage's proprietary interface, fonts or document
+format. Legacy file compatibility requires independent technical investigation.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3 — Workspace themes and Roman Urdu correction
+
+- Recognises informal nasal verb forms including ayong → آؤں and ayonga → آؤں گا.
+- Revisit a missed Roman Urdu word by selecting or clicking it; the candidate
+  bar and right-click menu offer replacements without adding unwanted spaces.
+- Tab chooses the first suggestion; numbered buttons and Command/Ctrl+1–4
+  provide keyboard access to every visible suggestion.
+- One-edit suggestions for mistyped curated Roman words; ambiguous matches
+  are never silently replaced.
+- Eight coordinated palettes with live theme gallery, preview/cancel, saved
+  preference and independent document colours; old Dark/Light settings migrate.
+
 ## 0.2.2 — Roman Urdu inflections
 
 - Fixed the everyday spellings rahay → رہے and milnay → ملنے, including
