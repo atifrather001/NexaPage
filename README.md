@@ -4,7 +4,7 @@
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
 
-NexaPage 0.2.1 is the Urdu language and publishing workspace development preview.
+NexaPage 0.2.2 is the Urdu language and publishing workspace development preview.
 
 ![NexaPage live Urdu transliteration and proofreading](docs/screenshots/urdu-proofing-v0.2.1.png)
 
@@ -22,7 +22,7 @@ The example intentionally contains two misspellings to demonstrate the proofing 
 - Bundled Noto Nastaliq Urdu and Noto Naskh Arabic regular/bold fonts, installed
   system fonts, and app-local TTF/OTF import.
 - System input, NexaPage Urdu phonetic mapping, Arabic keyboard and an offline
-  Roman Urdu engine with more than 1,200 curated Roman spellings, phonetic
+  Roman Urdu engine with more than 6,000 curated and rule-derived Roman spellings, phonetic
   dictionary lookup, visible candidates, and a remembered personal dictionary.
   Uncertain words remain as typed unless a suggestion is selected. No physical
   Urdu keyboard is required.
@@ -82,10 +82,17 @@ or punctuation to commit a confident candidate. Examples:
 | Roman input | Urdu output |
 | --- | --- |
 | kal mausam saaf hoga | کل موسم صاف ہوگا |
+| aaj mausam kaisa rahay ga | آج موسم کیسا رہے گا |
+| mein aap se milnay aa raha hoon | میں آپ سے ملنے آ رہا ہوں |
+| hum likhtay hain aur parhtay hain | ہم لکھتے ہیں اور پڑھتے ہیں |
 | aap kaisay hain | آپ کیسے ہیں |
 | mein aaj urdu likhna seekh raha hoon | میں آج اردو لکھنا سیکھ رہا ہوں |
 | mujhy urdu likhni hy | مجھے اردو لکھنی ہے |
 | bht shukria | بہت شکریہ |
+
+Common endings such as `-ne/-nay/-ney` and `-te/-tay/-tey` now map to
+Urdu inflections while `-i/-ee` remains distinct. Unvetted phonetic dictionary
+matches require a manual selection.
 
 Use the live candidate buttons (or Tab to explicitly choose the first suggestion)
 to accept alternative or approximate spellings, which NexaPage remembers locally.
@@ -113,7 +120,7 @@ separate licensed data resources documented in
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
 workflow run creates a portable Windows x64 ZIP in Actions artifacts. Tags
-matching `v0.2.1` (the application version) create a draft prerelease containing
+matching `v0.2.2` (the application version) create a draft prerelease containing
 the tested ZIP and SHA-256 checksum. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
@@ -130,7 +137,7 @@ bash scripts/build_macos.sh
 This installs pinned build dependencies in an isolated virtual environment,
 runs tests, builds a native arm64 application with PyInstaller, smoke-tests
 the packaged executable, and creates a drag-to-Applications DMG. The output is
-`dist/NexaPage-0.2.1-macOS-arm64.dmg`. It is a local development build,
+`dist/NexaPage-0.2.2-macOS-arm64.dmg`. It is a local development build,
 not a signed/notarized production release.
 
 ## Tests

@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt,QSettings
 from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QTest
 from nexapage.app import Editor,MainWindow,create_app,FONT_NAME,RTL
-from nexapage.urdu import language,normalise_urdu
+from nexapage.urdu import language,normalise_urdu,starter_lookup
 
 class UrduLanguageTests(unittest.TestCase):
     @classmethod
@@ -37,6 +37,64 @@ class UrduLanguageTests(unittest.TestCase):
         self.assertEqual(self.engine.convert_text("unknownword 123 اردو"),"unknownword 123 اردو")
         self.assertFalse(self.engine.lookup("unknownword").automatic)
         self.assertEqual(self.engine.lookup("kal",{"kal":"کَل"}).choices[0],"کَل")
+
+    def test_roman_inflections_and_distinct_endings(self):
+        cases = {
+            "rahay":"رہے", "rahey":"رہے", "rahe":"رہے", "rahi":"رہی",
+            "milnay":"ملنے", "milney":"ملنے", "milne":"ملنے", "milna":"ملنا",
+            "milti":"ملتی", "miltay":"ملتے", "milta":"ملتا",
+            "gaye":"گئے", "gayi":"گئی", "gay":"گے", "gi":"گی",
+            "likhnay":"لکھنے", "likhtay":"لکھتے", "likhti":"لکھتی",
+            "parhnay":"پڑھنے", "parhtay":"پڑھتے", "padhney":"پڑھنے",
+            "jaanay":"جانے", "jaannay":"جاننے", "honay":"ہونے",
+            "karnay":"کرنے", "khaatay":"کھاتے", "dekhney":"دیکھنے",
+            "samajhnay":"سمجھنے", "bolnay":"بولنے", "sochnay":"سوچنے",
+            "bhejnay":"بھیجنے", "chhornay":"چھوڑنے", "khareednay":"خریدنے",
+            "rehnay":"رہنے", "rehtay":"رہتے", "rahain":"رہیں",
+            "milain":"ملیں", "milengay":"ملیں گے", "milengi":"ملیں گی",
+            "karain":"کریں", "karengay":"کریں گے", "likhengi":"لکھیں گی",
+            "aaonga":"آؤں گا", "aayengi":"آئیں گی",
+            "jitna":"جتنا", "jitnay":"جتنے", "utnay":"اتنے",
+            "apnay":"اپنے", "purane":"پرانے",
+        }
+        for roman, urdu in cases.items():
+            with self.subTest(roman=roman):
+                for result in (self.engine.lookup(roman), starter_lookup(roman)):
+                    self.assertTrue(result.automatic, result)
+                    self.assertEqual(result.choices[0],urdu)
+                self.assertTrue(all(self.engine.known(w) for w in urdu.split()))
+        # Don't conjugate nouns/adjectives or auto-commit unvetted guesses.
+        for word in ("apntay","purantay","nantay","unknownword"):
+            self.assertFalse(self.engine.lookup(word).automatic,word)
+        self.assertGreater(len(self.engine.roman),6000)
+        self.assertEqual(self.engine.lookup("rahay",{"rahay":"راہی"}).choices[0],"راہی")
+
+    def test_real_sentences_and_editor_commit(self):
+        sentences = [
+            ("aaj mausam kaisa rahay ga?", "آج موسم کیسا رہے گا؟"),
+            ("mein aap se milnay kal aaonga.", "میں آپ سے ملنے کل آؤں گا۔"),
+            ("hum likhtay hain aur parhtay hain.", "ہم لکھتے ہیں اور پڑھتے ہیں۔"),
+            ("aaj barish honay ka imkaan hai.", "آج بارش ہونے کا امکان ہے۔"),
+            ("woh dekhney aayen gay.", "وہ دیکھنے آئیں گے۔"),
+            ("hum samajhnay ki koshish karain gay.", "ہم سمجھنے کی کوشش کریں گے۔"),
+            ("mein aap se milnay aa raha hoon.", "میں آپ سے ملنے آ رہا ہوں۔"),
+        ]
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL)
+        for roman, expected in sentences:
+            with self.subTest(roman=roman):
+                self.assertEqual(self.engine.convert_text(roman[:-1]), expected[:-1])
+                e.clear()
+                QTest.keyClicks(e,roman)
+                self.assertEqual(e.toPlainText(),expected)
+        # The background-load path must agree with the completed engine.
+        e.clear()
+        e.engine_provider=lambda:None
+        QTest.keyClicks(e,"aaj mausam kaisa rahay ga?")
+        self.assertEqual(e.toPlainText(),"آج موسم کیسا رہے گا؟")
+        e.clear()
+        QTest.keyClicks(e,"milnay")
+        QTest.keyClick(e,Qt.Key.Key_Return)
+        self.assertEqual(e.toPlainText(),"ملنے\n")
 
     def test_actual_editor_boundaries_and_manual_choice(self):
         e=Editor("Roman Urdu",FONT_NAME,20,RTL)
@@ -85,7 +143,17 @@ class UrduLanguageTests(unittest.TestCase):
         w=MainWindow(settings=settings,data_dir=root/"data",restore_recovery=False);w.show();self.app.processEvents();w.engine=self.engine
         try:
             self.assertEqual(w.editor().mode,"Roman Urdu")
-            e=w.editor();QTest.keyClicks(e,"mausam")
+            e=w.editor();QTest.keyClicks(e,"rahay")
+            self.assertEqual(w.visible_candidates[0],"رہے")
+            self.assertEqual(w.suggest_info.text(),"Space accepts")
+            QTest.keyClicks(e," ")
+            self.assertEqual(e.toPlainText(),"رہے ")
+            e.clear()
+            QTest.keyClicks(e,"milnay")
+            self.assertEqual(w.visible_candidates[0],"ملنے")
+            w.pick_candidate(0)
+            self.assertEqual(e.toPlainText(),"ملنے ")
+            e.clear();QTest.keyClicks(e,"mausam")
             self.assertEqual(w.visible_candidates[0],"موسم")
             w.pick_candidate(0)
             self.assertEqual(e.toPlainText(),"موسم ")

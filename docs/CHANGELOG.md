@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2 — Roman Urdu inflections
+
+- Fixed the everyday spellings rahay → رہے and milnay → ملنے, including
+  Space, punctuation and Enter commits and the live candidate strip.
+- Generate reviewed Urdu verb forms and alternate Roman endings from known
+  roots; distinguish gender, oblique infinitives and common future particles.
+- More than 6,000 curated and rule-derived Roman spellings, available even
+  while the larger spelling dictionary loads.
+- Unvetted phonetic matches remain suggestions rather than automatic changes.
+- Added regression tests for whole sentences, alternate endings, startup
+  input, candidate selection and preservation of unfamiliar words.
+- Still an offline word-based transliterator, not a contextual language model.
+
 ## 0.2.1 — Urdu language and interface refinement
 
 - Roman Urdu becomes the default on first upgrade from the old phonetic default.

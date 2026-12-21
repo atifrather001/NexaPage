@@ -234,6 +234,98 @@ EXTRA = {
 
 }
 
+# Irregular verb forms and common future particles cannot be inferred by
+# merely removing vowels. Keep these explicit and distinct from feminine -i.
+INFLECTED = {
+    "rahay":"رہے", "rahey":"رہے", "rehay":"رہے", "rehey":"رہے",
+    "rahe":"رہے", "rehe":"رہے", "raha":"رہا", "rahi":"رہی",
+    "rehain":"رہیں", "rehein":"رہیں", "rahain":"رہیں", "rahein":"رہیں",
+    "tha":"تھا", "thi":"تھی", "the":"تھے", "thay":"تھے", "they":"تھے",
+    "ga":"گا", "gi":"گی", "ge":"گے", "gay":"گے", "gey":"گے",
+    "gaye":"گئے", "gayi":"گئی", "gai":"گئی",
+    "rahega":"رہے گا", "rahayga":"رہے گا", "raheyga":"رہے گا",
+    "rahegi":"رہے گی", "rahaygi":"رہے گی",
+    "rahenge":"رہیں گے", "rahaingay":"رہیں گے",
+    "aaonga":"آؤں گا", "aonga":"آؤں گا", "aaunga":"آؤں گا", "aunga":"آؤں گا",
+    "aaongi":"آؤں گی", "aongi":"آؤں گی", "aaungi":"آؤں گی", "aungi":"آؤں گی",
+    "aaye":"آئے", "aayen":"آئیں", "aain":"آئیں", "aayein":"آئیں",
+    "ayein":"آئیں", "ayen":"آئیں", "aayain":"آئیں",
+    "jaaye":"جائے", "jaye":"جائے", "jaayen":"جائیں", "jayen":"جائیں",
+    "jaein":"جائیں", "jaayein":"جائیں", "jaain":"جائیں",
+    "jaao":"جاؤ", "jao":"جاؤ", "aao":"آؤ", "ao":"آؤ",
+    "jaon":"جاؤں", "jaaon":"جاؤں", "jaaonga":"جاؤں گا", "jaonga":"جاؤں گا",
+    "jaaungi":"جاؤں گی", "jaungi":"جاؤں گی", "jaongi":"جاؤں گی",
+    "khaaye":"کھائے", "khaye":"کھائے", "khayen":"کھائیں", "khayein":"کھائیں",
+    "khaain":"کھائیں", "khaaonga":"کھاؤں گا", "khaunga":"کھاؤں گا",
+    "kiye":"کیے", "kiyay":"کیے", "kiyeh":"کیے",
+    "diye":"دیے", "diyay":"دیے", "liye":"لیے", "liyay":"لیے",
+    "dein":"دیں", "dain":"دیں", "lein":"لیں", "lain":"لیں",
+    "dengay":"دیں گے", "denge":"دیں گے", "lengay":"لیں گے", "lenge":"لیں گے",
+    "hoon":"ہوں", "hon":"ہوں", "honge":"ہوں گے", "hongay":"ہوں گے",
+    "hogi":"ہوگی", "hoge":"ہوگے", "hogay":"ہوگے",
+    "hojaye":"ہو جائے", "hojayega":"ہو جائے گا",
+    "milain":"ملیں", "milein":"ملیں", "milen":"ملیں", "milayn":"ملیں",
+    "milengay":"ملیں گے", "milenge":"ملیں گے",
+    "parhney":"پڑھنے", "padhney":"پڑھنے",
+    "koshish":"کوشش", "koshishain":"کوششیں", "mushkilat":"مشکلات",
+    "khairiyat":"خیریت", "kheriyat":"خیریت", "subha":"صبح",
+    "jitna":"جتنا", "jitni":"جتنی", "jitne":"جتنے",
+    "utna":"اتنا", "utni":"اتنی", "utne":"اتنے",
+    "itne":"اتنے", "kitne":"کتنے",
+    "rahengi":"رہیں گی", "rehengi":"رہیں گی", "rahaingi":"رہیں گی",
+    "aayenge":"آئیں گے", "ayenge":"آئیں گے", "aayengay":"آئیں گے",
+    "aayengi":"آئیں گی", "ayengi":"آئیں گی",
+    "jayengi":"جائیں گی", "jaayengi":"جائیں گی",
+    "karengay":"کریں گے", "karenge":"کریں گے",
+}
+
+# Reviewed verb families. Only these actual infinitives may produce forms:
+# Urdu nouns/adjectives ending in نا (e.g. اپنا, نانا, پرانا) must not be
+# treated as verbs. Multiple Roman spellings of a root share its Urdu forms.
+VERB_ROOTS = {
+    "لکھنا", "پڑھنا", "کھانا", "آنا", "جانا", "ہونا", "کرنا", "سمجھنا",
+    "سیکھنا", "دیکھنا", "سننا", "بولنا", "کہنا", "ملنا", "لینا", "دینا",
+    "بتانا", "بنانا", "رکھنا", "چلنا", "رکنا", "سوچنا", "رہنا", "پینا",
+    "سونا", "اٹھنا", "بیٹھنا", "جاننا", "چاہنا", "پوچھنا", "سکھانا",
+    "خریدنا", "بیچنا", "کھولنا", "بندھنا", "سکنا", "آزمانا",
+    "بھیجنا", "پہنچنا", "گزرنا", "گزارنا", "لگنا", "لگانا",
+    "دوڑنا", "ہنسنا", "رونا", "کھیلنا", "جیتنا", "ہارنا", "ڈھونڈنا",
+    "ڈالنا", "نکالنا", "نکلنا", "پہننا", "پکانا", "پکڑنا", "چھوڑنا",
+    "ماننا", "بھولنا", "یاد رکھنا", "بچنا", "بچانا", "اتارنا", "اترنا",
+    "چڑھنا", "چڑھانا", "سنبھالنا", "سجانا", "دھونا", "صاف کرنا",
+    "پھینکنا", "توڑنا", "جوڑنا", "بدلنا", "بڑھنا", "بڑھانا", "گھٹنا",
+    "کم کرنا", "لوٹنا", "لوٹانا", "بلانا", "چلانا", "بجھانا", "جلنا",
+    "جلانا", "کھلنا", "پھیلانا", "پھیلنا", "مانگنا", "کمانا",
+    "باندھنا", "لڑنا", "مرنا", "جینا", "بھرنا", "سہنا", "جھکنا", "چننا",
+}
+
+# Additional common verbs missing from the inherited vocabulary.
+VERB_SPELLINGS = {
+    "bhejna":"بھیجنا", "pohanchna":"پہنچنا", "pahunchna":"پہنچنا",
+    "pohnchna":"پہنچنا", "guzarna":"گزرنا",
+    "guzarnaa":"گزرنا", "guzaarna":"گزارنا", "lagna":"لگنا", "lagana":"لگانا",
+    "dorna":"دوڑنا", "daurna":"دوڑنا", "hansna":"ہنسنا", "ronaa":"رونا",
+    "rona":"رونا", "khelna":"کھیلنا", "jeetna":"جیتنا",
+    "haarna":"ہارنا", "dhoondna":"ڈھونڈنا", "dhundna":"ڈھونڈنا",
+    "dalna":"ڈالنا", "daalna":"ڈالنا", "nikalna":"نکلنا", "nikaalna":"نکالنا",
+    "pehenna":"پہننا", "pahenna":"پہننا", "pakana":"پکانا",
+    "pakarna":"پکڑنا", "pakadna":"پکڑنا", "chorna":"چھوڑنا", "chhorna":"چھوڑنا",
+    "chhodna":"چھوڑنا", "maanna":"ماننا", "bhoolna":"بھولنا", "bachna":"بچنا",
+    "bachana":"بچانا", "utarna":"اترنا", "utarnaa":"اترنا", "utaarna":"اتارنا",
+    "charhna":"چڑھنا", "chadhna":"چڑھنا", "charhana":"چڑھانا",
+    "sambhalna":"سنبھالنا", "sanbhalna":"سنبھالنا", "sajana":"سجانا",
+    "dhona":"دھونا", "phenkna":"پھینکنا", "torna":"توڑنا", "todna":"توڑنا",
+    "jorna":"جوڑنا", "jodna":"جوڑنا", "badalna":"بدلنا", "barhna":"بڑھنا",
+    "badhna":"بڑھنا", "barhana":"بڑھانا", "ghatna":"گھٹنا", "lautna":"لوٹنا",
+    "lotna":"لوٹنا", "lautana":"لوٹانا", "bulana":"بلانا", "chalana":"چلانا",
+    "bujhana":"بجھانا", "jalna":"جلنا", "jalana":"جلانا", "khilna":"کھلنا",
+    "phailana":"پھیلانا", "phelana":"پھیلانا", "phailna":"پھیلنا",
+    "mangna":"مانگنا", "maangna":"مانگنا", "kamana":"کمانا", "baandhna":"باندھنا",
+    "larna":"لڑنا", "ladna":"لڑنا", "marna":"مرنا", "jeena":"جینا",
+    "bharna":"بھرنا", "sehna":"سہنا", "jhukna":"جھکنا", "chunna":"چننا",
+    "azmana":"آزمانا", "aazmana":"آزمانا", "sakna":"سکنا",
+}
+
 def normalise_urdu(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(_NORMALIZE)
     return re.sub(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]", "", text)
@@ -283,6 +375,101 @@ class RomanResult:
     automatic: bool
     source: str
 
+def ending_variants(key: str, value: str):
+    """Alternate renderings of the *same* Urdu suffix, not a global y/i swap."""
+    groups = ()
+    if value.endswith("یں"):
+        groups = ("ein", "ain", "ayn", "en")
+    elif value.endswith("ے"):
+        groups = ("ay", "ey", "e")
+    for ending in groups:
+        if key.endswith(ending) and len(key) > len(ending):
+            root = key[:-len(ending)]
+            yield from (root + variant for variant in groups)
+            return
+
+
+@lru_cache(maxsize=4)
+def curated_vocabulary(directory=ASSETS):
+    directory = Path(directory)
+    source = json.loads((directory / "nasikh_urdu.json").read_text(encoding="utf-8"))
+    roman = {key:list(values) for key, values in ROMAN.items()}
+    for key, values in source["words"].items():
+        roman[key] = list(dict.fromkeys(values + roman.get(key, [])))
+    for key, value in EXTRA.items():
+        roman[key] = list(dict.fromkeys([value] + roman.get(key, [])))
+    for key, value in {"jano":"جانو", "maslay":"مسئلے", "matba":"مطبَع", **INFLECTED}.items():
+        roman[key] = list(dict.fromkeys([value] + roman.get(key, [])))
+    for key, value in VERB_SPELLINGS.items():
+        roman.setdefault(key, [value])
+    generated = defaultdict(set)
+    for key, values in roman.items():
+        value = values[0]
+        for variant in ending_variants(key, value):
+            generated[variant].add(value)
+        if value not in VERB_ROOTS or not key.endswith(("na", "naa")):
+            continue
+        stem = re.sub(r"naa?$", "", key)
+        urdu = value[:-2]
+        # Infinitive oblique/feminine and habitual participles.
+        for suffixes, urdu_suffix in (
+            (("ne", "nay", "ney"), "نے"),
+            (("ni", "nee"), "نی"),
+            (("ta", "taa"), "تا"),
+            (("ti", "tee"), "تی"),
+            (("te", "tay", "tey"), "تے"),
+        ):
+            for suffix in suffixes:
+                generated[stem + suffix].add(urdu + urdu_suffix)
+        # Consonant-final verb roots have regular subjunctive and future
+        # forms; vowel-final roots (آنا, لینا, کھانا etc.) need irregular
+        # treatment, so don't generate invalid forms for them.
+        if urdu[-1] not in "اآیئےؤو":
+            for suffix in ("e", "ay", "ey"):
+                generated[stem + suffix].add(urdu + "ے")
+                generated[stem + suffix + "ga"].add(urdu + "ے گا")
+                generated[stem + suffix + "gi"].add(urdu + "ے گی")
+            for suffix in ("en", "ein", "ain", "ayn"):
+                generated[stem + suffix].add(urdu + "یں")
+                for future in ("ge", "gay", "gey"):
+                    generated[stem + suffix + future].add(urdu + "یں گے")
+                generated[stem + suffix + "gi"].add(urdu + "یں گی")
+            for suffix in ("un", "oon", "oun"):
+                generated[stem + suffix].add(urdu + "وں")
+                generated[stem + suffix + "ga"].add(urdu + "وں گا")
+                generated[stem + suffix + "gi"].add(urdu + "وں گی")
+    inflections = {}
+    for key, values in generated.items():
+        if key not in roman:
+            inflections[key] = tuple(sorted(values))
+            if len(values) == 1:
+                roman[key] = list(values)
+    return roman, inflections
+
+
+def starter_lookup(word, custom=None):
+    """Same curated inflections even while the larger dictionary is loading."""
+    key = normalise_roman(word)
+    if custom and key in custom and custom[key]:
+        return RomanResult((custom[key],), True, "Personal dictionary")
+    roman, generated = curated_vocabulary()
+    if key in roman:
+        return RomanResult(tuple(roman[key][:6]), True, "Dictionary")
+    if key in generated:
+        return RomanResult(generated[key][:6], False, "Inflection variants")
+    return RomanResult((), False, "Dictionary loading")
+
+
+def ending_compatible(key: str, word: str) -> bool:
+    # In colloquial Roman Urdu -ay/-ey and -i/-ee encode different endings.
+    # Never auto-select a feminine or unrelated noun simply because y ~ i.
+    if key.endswith(("ay", "ey")):
+        return word.endswith("ے")
+    if key.endswith(("ein", "ain", "ayn")):
+        return word.endswith("یں")
+    return True
+
+
 @dataclass(frozen=True)
 class Issue:
     start: int
@@ -297,15 +484,7 @@ class UrduLanguage:
         self.roman: dict[str,list[str]]={}
         self.user_words: set[str]=set()
         self.ignored: set[str]=set()
-        source=json.loads((directory/"nasikh_urdu.json").read_text(encoding="utf-8"))
-        for key,values in ROMAN.items(): self.roman[key]=list(values)
-        for key,values in source["words"].items():
-            self.roman[key]=list(dict.fromkeys(values+self.roman.get(key,[])))
-        for key,value in EXTRA.items():
-            self.roman[key]=list(dict.fromkeys([value]+self.roman.get(key,[])))
-        # Correct a few clearly wrong inherited suggestions.
-        for key,val in {"jano":"جانو","maslay":"مسئلے","matba":"مطبَع"}.items():
-            self.roman[key]=[val]
+        self.roman, self.inflections = curated_vocabulary(directory)
         # The dictionary is a standalone LGPL lexical resource; affix rules in
         # this historical release are commented out. Read literal entries.
         with gzip.open(directory/"ur.dic.gz","rt",encoding="utf-8-sig") as f:
@@ -357,8 +536,10 @@ class UrduLanguage:
         if explicit:
             vals=[explicit[0]]+[x for x in explicit[1:] if all(self.known(w) for w in URDU_TOKEN.findall(x))]
             return RomanResult(tuple(dict.fromkeys(vals))[:6],True,"Dictionary")
+        if key in self.inflections:
+            return RomanResult(self.inflections[key][:6],False,"Inflection variants")
         shape=roman_shape(key)
-        aliases=self.aliases.get(shape,[])
+        aliases=[(k,v) for k,v in self.aliases.get(shape,[]) if ending_compatible(key,v)]
         if aliases:
             vals=tuple(dict.fromkeys(v for _,v in aliases))
             return RomanResult(vals[:6],len(vals)==1,"Spelling variant")
@@ -373,10 +554,19 @@ class UrduLanguage:
             # replace ambiguous unfamiliar words.
             dist=edit_distance(shape,rep)
             score=dist - min(0.85,math.log1p(self.freq.get(word,0))/12)
+            if not ending_compatible(key,word):
+                score+=2
+            elif key.endswith(("nay", "ney", "tay", "tey")):
+                # A preference rather than a filter: batay may be بتائے.
+                suffix = "نے" if key.endswith(("nay", "ney")) else "تے"
+                if not word.endswith(suffix):
+                    score+=0.5
             ranked.append((score,dist,word))
         ranked.sort()
         choices=tuple(x[2] for x in ranked[:6])
-        automatic=bool(ranked and ranked[0][1]==0 and (len(ranked)==1 or ranked[1][0]-ranked[0][0]>.8))
+        # Unvetted skeleton matches are suggestions, never automatic. Their
+        # stripped vowels cannot reliably distinguish names, English or verbs.
+        automatic=False
         if choices:
             return RomanResult(choices,automatic,"Phonetic dictionary")
         # An unfamiliar name may not appear in the dictionary. A phonetic

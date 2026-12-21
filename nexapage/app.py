@@ -14,10 +14,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox,
 from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from . import PRODUCT, PUBLISHER, REPOSITORY, __version__
 from .document import PageSettings, PAGE_SIZES, atomic_write, open_document, save_document, sanitize_html
-from .keyboard import PHONETIC, ARABIC, key_for, candidates
+from .keyboard import PHONETIC, ARABIC, key_for
 from .workspace import PageCanvas
 from .document import PAPER_MM
-from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS
+from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup
 from .ui import icon as ribbon_icon, PaperPreview
 from concurrent.futures import ThreadPoolExecutor
 
@@ -166,10 +166,7 @@ class Editor(QTextEdit):
         if engine is not None:return engine.lookup(word,self.lexicon)
         # While the full dictionary is being prepared, use the starter
         # dictionary instead of blocking the editor.
-        from .urdu import RomanResult,EXTRA
-        key=normalise_roman(word)
-        opts=tuple(dict.fromkeys(([self.lexicon[key]] if key in self.lexicon else [])+([EXTRA[key]] if key in EXTRA else [])+candidates(word,self.lexicon)))
-        return RomanResult(opts,bool(opts),"Dictionary loading")
+        return starter_lookup(word,self.lexicon)
 
     def convert_roman(self, option=None, remember=False, explicit=False):
         cur,word=self.roman_word()
