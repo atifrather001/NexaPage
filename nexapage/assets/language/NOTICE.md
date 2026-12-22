@@ -35,3 +35,38 @@ run on the user's device.
 - Copyright (c) 2026 NexaSecure Cloud and AI.
 - MIT license (see nexapage/assets/LICENSE.txt). No JavaScript runtime or
   urdu-text-utils dependency is included.
+
+
+## Expanded Aksharantar Roman Urdu candidate lexicons
+
+- Upstream: AI4Bharat Aksharantar Urdu archive, train split only.
+  https://huggingface.co/datasets/ai4bharat/Aksharantar/blob/main/urd.zip
+  https://indicnlp.ai4bharat.org/aksharantar/
+  SHA-256: 5d2b06eccefdfa457b27c03120aec2131e1316368d3439631396f7d3defb7e3a
+- Madhani, Y., Parthan, S., Bedekar, P., Khapra, R., Kunchukuttan, A.,
+  Kumar, P., and Khapra, M. (2022). *Aksharantar: Towards Building Open
+  Transliteration Tools for the Next Billion Users*. arXiv:2205.03018.
+  https://arxiv.org/abs/2205.03018
+- The `aksharantar/dakshina-*.tsv.gz` subset contains 73,603 distinct
+  normalized pairs derived from Dakshina, whose original data is licensed
+  CC BY-SA 4.0 (preserved for this subset, regardless of the packaging
+  license): https://creativecommons.org/licenses/by-sa/4.0/ .
+  Source: https://github.com/google-research-datasets/dakshina .
+  Roark, B., Wolf-Sonkin, L., Kirov, C., Mielke, S. J., Johny, C.,
+  Demirsahin, I., and Hall, K. (2020). *Processing South Asian Languages
+  Written in the Latin Script: the Dakshina Dataset*. LREC,
+  pp. 2413–2423. https://aclanthology.org/2020.lrec-1.294/
+- The `aksharantar/indiccorp-*.tsv.gz` subset contains 11,649 distinct
+  filtered mined pairs. AI4Bharat identifies the packaging of its mined
+  IndicCorp data as CC0: https://creativecommons.org/publicdomain/zero/1.0/ .
+  The upstream source notes it does not own all underlying extracted text.
+  We distribute only single-word transliteration pairs, not source passages.
+- Changes: extract only two documented sources from the train split,
+  normalize Urdu and Roman spelling, filter unsuitable token shapes, filter
+  mined pairs against the original Hunspell word list and a score cutoff,
+  deduplicate, sort, and losslessly gzip the resulting TSVs. The reproducible
+  importer is `scripts/import_aksharantar.py`. No upstream program or model
+  is used. Expanded entries are suggestions, independently of spelling proofing,
+  and not unconditionally converted or accepted as correct by the app.
+- NexaPage application source continues to be MIT; the datasets are separate
+  assets under the licenses above. No network access is needed for typing.

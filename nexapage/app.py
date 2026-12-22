@@ -17,7 +17,7 @@ from .document import PageSettings, PAGE_SIZES, atomic_write, open_document, sav
 from .keyboard import PHONETIC, ARABIC, key_for
 from .workspace import PageCanvas
 from .document import PAPER_MM
-from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup
+from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup, AMBIGUOUS_ROMAN, RomanResult
 from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail, colour_icon
 from .themes import THEMES, get_theme
 from concurrent.futures import ThreadPoolExecutor
@@ -171,24 +171,33 @@ class Editor(QTextEdit):
                 return cur,m.group()
         return None,""
 
-    def roman_result(self,word):
+    def roman_result(self,word,target=None):
         engine=self.engine_provider()
-        if engine is not None:return engine.lookup(word,self.lexicon)
         # While the full dictionary is being prepared, use the starter
         # dictionary instead of blocking the editor.
-        return starter_lookup(word,self.lexicon)
+        result=engine.lookup(word,self.lexicon) if engine is not None else starter_lookup(word,self.lexicon)
+        # A short, deliberately conservative contextual hint: after a
+        # pronoun, "naye" often means نے. Both readings remain available
+        # (میں نئے کپڑے is equally legitimate), so never auto-commit.
+        if normalise_roman(word)=="naye" and result.source=="Spelling variants" and target is not None:
+            prefix=QTextCursor(target);prefix.setPosition(target.selectionStart())
+            prefix.movePosition(QTextCursor.MoveOperation.StartOfBlock,QTextCursor.MoveMode.KeepAnchor)
+            previous=prefix.selectedText().split()
+            if previous and normalise_urdu(previous[-1]) in {"میں","ہم","آپ","تم","اس","ان","کس","جن","جس"}:
+                return RomanResult(("نے","نئے"),False,result.source)
+        return result
 
     def replace_roman_target(self,cur,word,value,remember=False):
         if cur.selectedText()!=word:return False
         cur.insertText(value);self.setTextCursor(cur)
-        if remember:
+        if remember and normalise_roman(word) not in AMBIGUOUS_ROMAN:
             self.lexicon[normalise_roman(word)]=value;self.preferences_changed.emit()
         return True
 
     def convert_roman(self, option=None, remember=False, explicit=False):
         cur,word=self.roman_word(existing=explicit)
         if cur is None:return False
-        result=self.roman_result(word)
+        result=self.roman_result(word,cur)
         if not result.choices or (option is None and not result.automatic and not explicit):return False
         if option is not None and option not in result.choices:return False
         return self.replace_roman_target(cur,word,option if option is not None else result.choices[0],remember)
@@ -240,9 +249,9 @@ class Editor(QTextEdit):
         if (self.mode=="Roman Urdu" and modifiers in
                 (Qt.KeyboardModifier.ControlModifier,Qt.KeyboardModifier.MetaModifier)
                 and Qt.Key.Key_1<=event.key()<=Qt.Key.Key_4):
-            _,word=self.roman_word(existing=True)
+            target,word=self.roman_word(existing=True)
             if word:
-                choices=self.roman_result(word).choices
+                choices=self.roman_result(word,target).choices
                 index=event.key()-Qt.Key.Key_1
                 if index<len(choices) and self.accept_roman_candidate(choices[index]):return
         if modifiers & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.MetaModifier|Qt.KeyboardModifier.AltModifier):
@@ -313,7 +322,7 @@ class Editor(QTextEdit):
         if self.mode=="Roman Urdu":
             target,word=self.roman_word(existing=True,cursor=self.cursorForPosition(event.pos()))
             if target is not None:
-                result=self.roman_result(word)
+                result=self.roman_result(word,target)
                 roman=QMenu("Roman Urdu — "+word,menu)
                 for value in result.choices:
                     a=roman.addAction(value)
@@ -984,7 +993,7 @@ class MainWindow(QMainWindow):
         roman=ed.mode=="Roman Urdu"
         self.suggestion_bar.setVisible(roman)
         target,word=ed.roman_word(existing=True) if roman else (None,"")
-        result=ed.roman_result(word) if word else None
+        result=ed.roman_result(word,target) if word else None
         self.visible_candidates=list(result.choices[:4]) if result else []
         self.suggest_label.setText(word if word and roman else "Roman Urdu")
         shortcut="⌘" if sys.platform=="darwin" else "Ctrl+"
@@ -993,12 +1002,12 @@ class MainWindow(QMainWindow):
             if result.choices and target is not None and not ed.append_candidate_space(target):
                 self.suggest_info.setText("Replace word · choose or Tab")
             else:
-                self.suggest_info.setText("Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Choose or Tab" if result.choices else "Keep as typed")
+                self.suggest_info.setText("Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Dictionary · choose or Tab" if result.source.startswith("Expanded") else "Choose or Tab" if result.choices else "Keep as typed")
         else:self.suggest_info.setText("Type words in English letters; Space commits known words")
         for i,b in enumerate(self.suggest_buttons):
             b.setVisible(i<len(self.visible_candidates))
             if i<len(self.visible_candidates):
-                b.setText(f"{i+1} · {self.visible_candidates[i]}");b.setAccessibleName(f"{i+1}: {self.visible_candidates[i]}");b.setToolTip(f"{shortcut}{i+1}: choose {self.visible_candidates[i]} and remember this spelling")
+                b.setText(f"{i+1} · {self.visible_candidates[i]}");b.setAccessibleName(f"{i+1}: {self.visible_candidates[i]}");b.setToolTip(f"{shortcut}{i+1}: choose {self.visible_candidates[i]}" + (" for this occurrence" if normalise_roman(word) in AMBIGUOUS_ROMAN else " and remember this spelling"))
         self.keep_button.setVisible(bool(word and roman))
 
     def call_editor(self,method):

@@ -39,3 +39,7 @@ Urdu language resources (separate data licenses)
   data plus license text. FrequencyWords 2018 Urdu counts: CC BY-SA 4.0.
   Nexanasikh curated Urdu entries: MIT. Attribution and license links are in
   language/NOTICE.md, and language/LGPL-2.1.txt accompanies the dictionary.
+
+  Expanded Aksharantar Roman Urdu pairs: Dakshina-derived subset CC BY-SA 4.0;
+  IndicCorp-mined packaging CC0. See language/NOTICE.md for complete citations,
+  source archive hash, original licenses, and documented modifications.

@@ -1,5 +1,5 @@
 """NexaPage, a Unicode-native desktop writing environment."""
-__version__ = "0.2.4"
+__version__ = "0.2.5"
 PRODUCT = "NexaPage"
 PUBLISHER = "NexaSecure Cloud and AI Inc."
 REPOSITORY = "https://github.com/atifrather001/NexaPage"

@@ -4,7 +4,7 @@
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
 
-NexaPage 0.2.4 is the Urdu language and publishing workspace development preview.
+NexaPage 0.2.5 is the Urdu language and publishing workspace development preview.
 
 ![NexaPage live Urdu transliteration and proofreading](docs/screenshots/urdu-proofing-v0.2.1.png)
 
@@ -130,6 +130,24 @@ The native spelling dictionary, frequency list, and Nexanasikh vocabulary are
 separate licensed data resources documented in
 [nexapage/assets/language/NOTICE.md](nexapage/assets/language/NOTICE.md).
 
+## Expanded offline Roman Urdu lexicon (0.2.5)
+
+Nearly 88,000 distinct Roman input spellings are available across the curated
+vocabulary and the expanded Aksharantar candidate data. The import retains
+85,252 distinct normalized pairs before runtime exclusions; new pairs are
+suggestion-only and do not silently auto-correct or change spelling dictionaries.
+Use Tab or Command/Ctrl+1–4 to pick a suggestion. Everyday curated forms and
+personal dictionary entries still commit on Space. The first load happens in
+the background and curated typing works while it loads.
+
+Examples: khaala / khala → خالہ; ne / nay / ney → نے; taraf → طرف;
+tareef → تعریف; taaruf → تعارف. Informal taref offers all three plausible
+words. After a pronoun, naye prioritizes نے but still offers نئے and requires
+explicit selection; one such choice does not permanently override other uses.
+See [language data notices](nexapage/assets/language/NOTICE.md) for attribution
+and separate data licenses. This is expanded dictionary coverage, not a
+contextual language model.
+
 ## Print and document colours
 
 The Home ribbon now includes **Print**, **Print preview**, and **PDF** in the
@@ -154,7 +172,7 @@ development builds.
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
 workflow run creates both a Windows x64 Setup.exe and portable ZIP in Actions artifacts. Tags
-matching `v0.2.4` (the application version) create a draft prerelease containing
+matching `v0.2.5` (the application version) create a draft prerelease containing
 the tested installer and ZIP with SHA-256 checksums. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
@@ -171,7 +189,7 @@ bash scripts/build_macos.sh
 This installs pinned build dependencies in an isolated virtual environment,
 runs tests, builds a native arm64 application with PyInstaller, smoke-tests
 the packaged executable, and creates a drag-to-Applications DMG. The output is
-`dist/NexaPage-0.2.4-macOS-arm64.dmg`. It is a local development build,
+`dist/NexaPage-0.2.5-macOS-arm64.dmg`. It is a local development build,
 not a Developer ID-signed or notarized production release. macOS Gatekeeper
 may block its first launch. Obtain the installer from the official release and
 verify its SHA-256 checksum. See [Apple’s guidance for safely opening apps](https://support.apple.com/en-us/102445).

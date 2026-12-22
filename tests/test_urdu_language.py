@@ -69,6 +69,70 @@ class UrduLanguageTests(unittest.TestCase):
         self.assertGreater(len(self.engine.roman),6000)
         self.assertEqual(self.engine.lookup("rahay",{"rahay":"راہی"}).choices[0],"راہی")
 
+    def test_family_vocabulary_and_ambiguous_taref(self):
+        cases = {
+            "khala":"خالہ", "khaala":"خالہ", "khalah":"خالہ", "khaalah":"خالہ",
+            "khaloo":"خالو", "mamu":"ماموں", "mamoo":"ماموں",
+            "mami":"مامی", "chachi":"چچی", "phuphi":"پھوپھی",
+            "taya":"تایا", "tayee":"تائی", "dadi":"دادی", "nani":"نانی",
+            "taraf":"طرف", "tareef":"تعریف", "taaruf":"تعارف",
+        }
+        for roman,urdu in cases.items():
+            for result in (starter_lookup(roman), self.engine.lookup(roman)):
+                self.assertEqual(result.choices[0],urdu,roman)
+                self.assertTrue(result.automatic,roman)
+            self.assertTrue(self.engine.known(urdu),urdu)
+        for result in (starter_lookup("taref"),self.engine.lookup("taref")):
+            self.assertFalse(result.automatic)
+            self.assertEqual(result.choices,("تعریف","طرف","تعارف"))
+        self.assertEqual(self.engine.lookup("taref",{"taref":"طرف"}).choices[0],"طرف")
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL)
+        for provider in (lambda:None, lambda:self.engine):
+            e.engine_provider=provider;e.clear()
+            QTest.keyClicks(e,"kal hum khaala ki taraf jayengay.")
+            self.assertEqual(e.toPlainText(),"کل ہم خالہ کی طرف جائیں گے۔")
+            e.clear();QTest.keyClicks(e,"taref ")
+            self.assertEqual(e.toPlainText(),"taref ")
+
+    def test_ne_and_naye_are_distinct(self):
+        for roman in ("ne","nay","ney"):
+            for result in (starter_lookup(roman),self.engine.lookup(roman)):
+                self.assertTrue(result.automatic);self.assertEqual(result.choices[0],"نے")
+        for result in (starter_lookup("naye"),self.engine.lookup("naye")):
+            self.assertEqual(result.choices,("نئے","نے"));self.assertFalse(result.automatic)
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL)
+        for provider in (lambda:None,lambda:self.engine):
+            e.engine_provider=provider;e.clear()
+            QTest.keyClicks(e,"mein naye")
+            target,word=e.roman_word(existing=True)
+            self.assertEqual(e.roman_result(word,target).choices,("نے","نئے"))
+            QTest.keyClick(e,Qt.Key.Key_Tab)
+            self.assertEqual(e.toPlainText(),"میں نے ")
+            self.assertNotIn("naye",e.lexicon)
+            e.clear();QTest.keyClicks(e,"naye")
+            target,word=e.roman_word(existing=True)
+            self.assertEqual(e.roman_result(word,target).choices,("نئے","نے"))
+            QTest.keyClick(e,Qt.Key.Key_Tab);self.assertEqual(e.toPlainText(),"نئے ")
+            e.clear();QTest.keyClicks(e,"mein ne ");self.assertEqual(e.toPlainText(),"میں نے ")
+            e.clear();QTest.keyClicks(e,"maine ");self.assertEqual(e.toPlainText(),"میں نے ")
+
+    def test_expanded_aksharantar_candidates(self):
+        self.assertGreater(len(self.engine.expanded),81000)
+        self.assertGreater(self.engine.expanded_pair_count,85000)
+        self.assertGreater(len(set(self.engine.roman)|set(self.engine.expanded)),87000)
+        for key,value in (("ajizana","عاجزانہ"),("zamanaten","ضمانتیں"),("kamaalaat","کمالات"),("khushgawar","خوشگوار"),("humdardi","ہمدردی")):
+            result=self.engine.lookup(key)
+            self.assertEqual(result.choices[0],value)
+            self.assertFalse(result.automatic)
+            self.assertEqual(result.source,"Expanded dictionary")
+        self.assertEqual(self.engine.lookup("khaala").choices[0],"خالہ")
+        self.assertTrue(self.engine.lookup("khaala").automatic)
+        self.assertEqual(self.engine.convert_text("ajizana unknownword"),"ajizana unknownword")
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL);e.engine_provider=lambda:self.engine
+        QTest.keyClicks(e,"zamanaten");QTest.keyClick(e,Qt.Key.Key_Tab)
+        self.assertEqual(e.toPlainText(),"ضمانتیں ")
+        self.assertEqual(e.lexicon["zamanaten"],"ضمانتیں")
+
     def test_real_sentences_and_editor_commit(self):
         sentences = [
             ("aaj mausam kaisa rahay ga?", "آج موسم کیسا رہے گا؟"),

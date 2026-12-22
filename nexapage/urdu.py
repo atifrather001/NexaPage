@@ -174,6 +174,21 @@ EXTRA = {
     "wazahat":"وضاحت", "wazaahat":"وضاحت", "wasee":"وسیع", "wusaat":"وسعت",
     "guzarish":"گزارش", "guzaarish":"گزارش", "izhar":"اظہار", "izhaar":"اظہار",
     "taaruf":"تعارف", "taruf":"تعارف", "taraki":"ترقی", "taraqqi":"ترقی",
+    "tareef":"تعریف", "taareef":"تعریف", "tarif":"تعریف",
+    "taraf":"طرف", "tarf":"طرف", "tarafain":"طرفین",
+    # Common kinship terms, including Roman spellings that omit final heh.
+    "khala":"خالہ", "khaala":"خالہ", "khalaa":"خالہ", "khaalaa":"خالہ",
+    "khalah":"خالہ", "khaalah":"خالہ",
+    "khalu":"خالو", "khaloo":"خالو", "khaalu":"خالو", "khaaloo":"خالو",
+    "mamu":"ماموں", "mamoo":"ماموں", "maamu":"ماموں", "maamoo":"ماموں",
+    "mami":"مامی", "maami":"مامی", "mamee":"مامی",
+    "mumani":"ممانی", "mumaanee":"ممانی", "mumaani":"ممانی",
+    "chachi":"چچی", "chachee":"چچی", "chachii":"چچی",
+    "phuphi":"پھوپھی", "phoophi":"پھوپھی", "phoophee":"پھوپھی",
+    "phuppi":"پھپھی", "phuppo":"پھپھو", "phoopho":"پھوپھو",
+    "taya":"تایا", "taaya":"تایا", "tayee":"تائی", "taai":"تائی",
+    "dada":"دادا", "daada":"دادا", "dadi":"دادی", "daadi":"دادی",
+    "nana":"نانا", "naana":"نانا", "nani":"نانی", "naani":"نانی",
     "muasar":"مؤثر", "moassar":"مؤثر", "moassir":"مؤثر", "moasra":"معاشرہ",
     "asar":"اثر", "asraat":"اثرات", "masroofiyat":"مصروفیت",
     "musalsal":"مسلسل", "musalasal":"مسلسل", "mufeed":"مفید", "mufid":"مفید",
@@ -192,7 +207,8 @@ EXTRA = {
     "urduon":"اردو", "urdu":"اردو", "zuban":"زبان", "zubaan":"زبان",
     "perha":"پڑھا", "perhna":"پڑھنا", "pura":"پورا", "pori":"پوری",
     "poonch":"پونچھ", "pochna":"پوچھنا", "poochna":"پوچھنا",
-    "meinay":"میں نے", "maine":"میں نے", "hamain":"ہمیں", "hamein":"ہمیں",
+    "ne":"نے", "nay":"نے", "ney":"نے",
+    "mainne":"میں نے", "meinay":"میں نے", "maine":"میں نے", "mainay":"میں نے", "menay":"میں نے", "mene":"میں نے", "hamain":"ہمیں", "hamein":"ہمیں",
     "hamen":"ہمیں", "humain":"ہمیں", "hummein":"ہم میں", "hamaray":"ہمارے",
     "unhain":"انہیں", "unhein":"انہیں", "inhain":"انہیں", "inhein":"انہیں",
     "usne":"اس نے", "isne":"اس نے", "usko":"اس کو", "usay":"اسے", "isse":"اس سے",
@@ -477,11 +493,20 @@ def curated_vocabulary(directory=ASSETS):
     return roman, inflections
 
 
+# Informal short spellings can represent distinct meanings. Keep these
+# explicit and non-automatic: the user can choose the intended word.
+AMBIGUOUS_ROMAN = {
+    "taref": ("تعریف", "طرف", "تعارف"),
+    "naye": ("نئے", "نے"),
+}
+
 def starter_lookup(word, custom=None):
     """Same curated inflections even while the larger dictionary is loading."""
     key = normalise_roman(word)
     if custom and key in custom and custom[key]:
         return RomanResult((custom[key],), True, "Personal dictionary")
+    if key in AMBIGUOUS_ROMAN:
+        return RomanResult(AMBIGUOUS_ROMAN[key], False, "Spelling variants")
     roman, generated = curated_vocabulary()
     if key in roman:
         return RomanResult(tuple(roman[key][:6]), True, "Dictionary")
@@ -535,6 +560,11 @@ class UrduLanguage:
                 self.words.add(normalise_urdu(w))
         for v in CORRECTIONS.values():
             self.words.update(normalise_urdu(w) for w in URDU_TOKEN.findall(v))
+        self.expanded,self.expanded_pair_count=self.load_expanded(directory)
+        self.expanded_aliases=defaultdict(list)
+        for key in self.expanded:
+            if len(key)>=3:
+                self.expanded_aliases[self.vowel_shape(key)].append(key)
         self.aliases=defaultdict(list)
         for key,values in self.roman.items():
             self.aliases[roman_shape(key)].append((key,values[0]))
@@ -556,6 +586,31 @@ class UrduLanguage:
         # work for extraordinarily ambiguous short skeletons.
         for entries in self.index.values():
             entries.sort(key=lambda x:(-self.freq.get(x[0],0),x[0]))
+
+    @staticmethod
+    def vowel_shape(key):
+        # Collapse only repeated vowels, not consonants or distinct vowels.
+        return re.sub(r"([aeiou])\1+",r"\1",key)
+
+    def load_expanded(self,directory):
+        """Load independently licensed attested and mined candidates.
+
+        These are not curated auto-corrections or verified spelling entries.
+        Keep human-attested pairs ahead of mined pairs and rank equal-source
+        matches by corpus score and known Urdu word frequency.
+        """
+        entries=defaultdict(dict)
+        for path in sorted((directory/"aksharantar").glob("*.tsv.gz")):
+            priority=0 if path.name.startswith("dakshina-") else 1
+            with gzip.open(path,"rt",encoding="utf-8") as f:
+                for line in f:
+                    key,word,score=line.rstrip("\n").split("\t")
+                    if not re.fullmatch("[a-z]{2,40}",key) or not URDU_TOKEN.fullmatch(word):continue
+                    if word in CORRECTIONS:continue
+                    rank=(priority,-int(score),-self.freq.get(word,0),word)
+                    entries[key][word]=min(rank,entries[key].get(word,rank))
+        count=sum(len(values) for values in entries.values())
+        return {key:tuple(sorted(values,key=values.get)) for key,values in entries.items()},count
 
     def known(self, word: str) -> bool:
         n=normalise_urdu(word)
@@ -585,6 +640,8 @@ class UrduLanguage:
 
     @lru_cache(maxsize=4096)
     def _lookup(self, key: str) -> RomanResult:
+        if key in AMBIGUOUS_ROMAN:
+            return RomanResult(AMBIGUOUS_ROMAN[key],False,"Spelling variants")
         explicit=self.roman.get(key)
         if explicit:
             vals=[explicit[0]]+[x for x in explicit[1:] if all(self.known(w) for w in URDU_TOKEN.findall(x))]
@@ -593,11 +650,22 @@ class UrduLanguage:
             return RomanResult(self.inflections[key][:6],False,"Inflection variants")
         shape=roman_shape(key)
         aliases=[(k,v) for k,v in self.aliases.get(shape,[]) if ending_compatible(key,v)]
+        exact=self.expanded.get(key,())
         if aliases:
             vals=tuple(dict.fromkeys(v for _,v in aliases))
+            if exact and any(v not in vals for v in exact):
+                return RomanResult(tuple(dict.fromkeys((*vals,*exact)))[:6],False,"Expanded dictionary")
             return RomanResult(vals[:6],len(vals)==1,"Spelling variant")
+        if exact:
+            return RomanResult(exact[:6],False,"Expanded dictionary")
         if len(key)<3 or len(key)>40 or not re.fullmatch("[a-z']+",key):
             return RomanResult((),False,"")
+        variants=tuple(dict.fromkeys(
+            word for spelling in self.expanded_aliases.get(self.vowel_shape(key),())
+            for word in self.expanded[spelling] if ending_compatible(key,word)))
+        if variants:
+            vals=tuple(sorted(variants,key=lambda w:(-self.freq.get(w,0),w)))
+            return RomanResult(vals[:6],False,"Expanded spelling variants")
         sig=skeleton(key)
         near=self.typo_candidates(key)
         ranked=[]
