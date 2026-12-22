@@ -2,6 +2,8 @@
 
 ## 0.2.5 — Expanded offline Roman Urdu vocabulary and contextual ranking (test build)
 
+- Preview text colour and highlighting directly on selected text while hovering over palette swatches or adjusting custom colours; commit only the chosen colour. The applied colour remains visible without losing the selection, and Cancel leaves formatting and undo history untouched.
+
 - Rank Roman Urdu alternatives with a compact offline Urdu language model trained on six million Urdu tokens. Commit only confident choices; remember ambiguous selections in similar contexts, with Settings controls to disable ranking and clear those choices.
 - Use following words when revisiting or converting existing text, as well as preceding words while typing. No cloud service or model download required.
 - Bundle 85,252 distinct normalized Urdu–Roman pairs from separately licensed, filtered Aksharantar data; approximately 88,000 distinct Roman forms with curated entries.

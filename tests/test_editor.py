@@ -4,8 +4,8 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
-from PySide6.QtCore import Qt, QSettings, QTimer
-from PySide6.QtGui import QImage, QColor, QTextCursor, QFont
+from PySide6.QtCore import Qt, QSettings, QTimer, QPoint
+from PySide6.QtGui import QImage, QColor, QTextCursor, QFont, QPalette
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog, QPrintPreviewDialog
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QPushButton
@@ -108,11 +108,89 @@ class EditorTests(unittest.TestCase):
             cursor=ed.textCursor();cursor.setPosition(0);cursor.setPosition(4,QTextCursor.MoveMode.KeepAnchor);ed.setTextCursor(cursor)
             choose(False,"Default text colour")
             self.assertNotIn("color:#be263b",ed.toHtml());self.assertIn("font-weight:700",ed.toHtml())
-            with patch.object(QColorDialog,"getColor",return_value=QColor("#235a91")):
+            def choose_custom(dialog):
+                dialog.setCurrentColor(QColor("#235a91"))
+                dialog.accept()
+                return QDialog.DialogCode.Accepted
+            with patch.object(QColorDialog,"exec",choose_custom):
                 choose(False,"More colours…")
             self.assertIn("color:#235a91",ed.toHtml())
             cursor=ed.textCursor();cursor.movePosition(QTextCursor.MoveOperation.End);ed.setTextCursor(cursor)
             choose(True,"Mint");ed.insertPlainText(" test");self.assertIn("background-color:#b6efb7",ed.toHtml())
+        finally:
+            window.editor().document().setModified(False);window.close();self.app.processEvents()
+
+    def test_live_colour_preview_and_cancel(self):
+        root=Path(self.tmp.name)/"live-colours"
+        window=MainWindow(settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat),data_dir=root/"data",restore_recovery=False)
+        try:
+            window.show();self.app.processEvents()
+            ed=window.editor()
+            ed.setHtml('<p><span style="font-size:24pt;color:#be263b;background-color:#ffc1d9">اردو </span><span style="font-size:24pt;color:#2459ba;background-color:#b6efb7">English</span></p>')
+            cursor=ed.textCursor();cursor.select(QTextCursor.SelectionType.Document);ed.setTextCursor(cursor)
+            ed.document().setModified(False);ed.document().clearUndoRedoStacks()
+            window.proof_timer.stop();window.engine_timer.stop()
+            original=ed.toHtml()
+            original_selection=ed.textCursor().selectedText()
+            # Add an independent proof mark. The preview shares the same
+            # display layer but must not replace the spelling underlines.
+            from PySide6.QtWidgets import QTextEdit
+            proof=QTextEdit.ExtraSelection();proof.cursor=QTextCursor(cursor)
+            proof.format.setUnderlineColor(QColor("#d83f50"))
+            ed._proof_marks=[proof];ed._refresh_colour_view()
+            menu=window.colour_buttons[True].menu()
+            yellow=next(a for a in menu.actions() if a.text()=="Yellow")
+            pink=next(a for a in menu.actions() if a.text()=="Pink")
+            def pixels(colour):
+                self.app.processEvents()
+                image=ed.viewport().grab().toImage()
+                rgb=QColor(colour).rgb()
+                return sum(image.pixel(x,y)==rgb for y in range(min(image.height(),150)) for x in range(image.width()))
+            # Actual visible popup state + hover signal, not just checking
+            # the document's stored HTML (the original UI masking bug).
+            menu.popup(window.mapToGlobal(QPoint(40,60)));self.app.processEvents()
+            menu.hovered.emit(yellow)
+            self.assertEqual(ed.toHtml(),original)
+            self.assertFalse(ed.document().isModified())
+            self.assertFalse(ed.document().isUndoAvailable())
+            self.assertEqual(ed.textCursor().selectedText(),original_selection)
+            self.assertGreater(pixels("#fff176"),100)
+            self.assertGreater(pixels("#be263b"),5)
+            self.assertGreater(pixels("#2459ba"),5)
+            self.assertEqual(len(ed.extraSelections()),2)
+            menu.hovered.emit(pink);self.assertGreater(pixels("#ffc1d9"),100)
+            menu.close();self.app.processEvents()
+            self.assertEqual(ed.toHtml(),original)
+            self.assertIsNone(ed._colour_preview)
+            self.assertEqual(len(ed.extraSelections()),1)
+            self.assertEqual(ed.palette().color(QPalette.ColorRole.Highlight),QColor("#b9d9ff"))
+            # Selecting a swatch commits once and shows the result while
+            # the original range remains selected for subsequent actions.
+            yellow.trigger();self.app.processEvents()
+            self.assertEqual(ed.textCursor().selectedText(),original_selection)
+            self.assertGreater(pixels("#fff176"),100)
+            self.assertIn("background-color:#fff176",ed.toHtml())
+            self.assertIn("color:#be263b",ed.toHtml())
+            ed.undo();self.assertEqual(ed.toHtml(),original)
+            self.assertFalse(ed.document().isUndoAvailable())
+            cursor=ed.textCursor();cursor.select(QTextCursor.SelectionType.Document);ed.setTextCursor(cursor)
+            def cancel_custom(dialog):
+                dialog.setCurrentColor(QColor("#00aabb"))
+                self.assertGreater(pixels("#00aabb"),100)
+                self.assertEqual(ed.toHtml(),original)
+                return QDialog.DialogCode.Rejected
+            with patch.object(QColorDialog,"exec",cancel_custom):window.text_color(True)
+            self.assertEqual(ed.toHtml(),original)
+            self.assertIsNone(ed._colour_preview)
+            # Text-colour preview preserves the pre-existing mixed highlights.
+            ed.preview_colour("#7541b5",False)
+            self.assertGreater(pixels("#ffc1d9"),100)
+            self.assertGreater(pixels("#b6efb7"),100)
+            self.assertGreater(pixels("#7541b5"),5)
+            self.assertEqual(ed.toHtml(),original)
+            cursor=ed.textCursor();cursor.clearSelection();ed.setTextCursor(cursor)
+            self.assertIsNone(ed._colour_preview)
+            self.assertEqual(ed.palette().color(QPalette.ColorRole.Highlight),QColor("#b9d9ff"))
         finally:
             window.editor().document().setModified(False);window.close();self.app.processEvents()
 

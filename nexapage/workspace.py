@@ -89,7 +89,7 @@ class PageCanvas(QWidget):
         self.paper.setStyleSheet("QFrame#sheet { background:#fffefa; border:0; }")
         self.paper_layout = QVBoxLayout(self.paper)
         self.paper_layout.setSpacing(0)
-        self.editor.setStyleSheet("QTextEdit#paper {background:#fffefa;color:#18232f;border:0;selection-background-color:#b9d9ff;selection-color:#152640;}")
+        self.editor.setStyleSheet("QTextEdit#paper {background:#fffefa;color:#18232f;border:0;}")
         self.editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.editor.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.editor.document().setDocumentMargin(2)

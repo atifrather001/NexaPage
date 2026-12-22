@@ -161,9 +161,14 @@ Document group. Print opens the native printer dialog (Ctrl+P on Windows,
 Command+P on macOS); Print preview reviews pagination. You can also print using
 the File menu. The Font group contains **Text colour** and **Highlight**
 palettes with named swatches, custom colours, Default text colour, and
-No highlight. Select Urdu, Arabic or English text before changing its colour,
-or format the caret to apply the colour while typing. The formatting is saved
-with the document and included in PDF and print output.
+No highlight. Select Urdu, Arabic or English text and hover over a swatch
+(or navigate to it with the keyboard) to preview the colour on the page.
+Custom colour changes also preview live. Click a swatch or confirm the custom
+dialog to apply it; closing without a choice leaves the document unchanged.
+The applied colour remains visible while the range stays selected, with normal
+selection styling restored on the next selection. You can also format the
+caret to apply the colour while typing. The formatting is saved with the
+document and included in PDF and print output.
 
 ## Download NexaPage
 

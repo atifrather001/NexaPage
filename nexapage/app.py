@@ -9,7 +9,7 @@ import uuid
 from datetime import date
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal, QUrl, qVersion
-from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextListFormat
+from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPalette, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextListFormat
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSlider, QSplitter, QListWidget, QListWidgetItem, QTabWidget, QMenu, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget, QInputDialog)
 from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from . import PRODUCT, PUBLISHER, REPOSITORY, __version__
@@ -83,7 +83,7 @@ def theme_styles(name="Midnight Sapphire"):
     QScrollBar::add-line,QScrollBar::sub-line {{width:0;height:0;}}
     QSlider::groove:horizontal {{height:4px;background:{border};border-radius:2px;}}
     QSlider::handle:horizontal {{background:{accent};width:12px;margin:-4px 0;border-radius:6px;}}
-    QTextEdit#paper {{background:#fffefa;color:#18232f;border:0;selection-background-color:#b9d9ff;selection-color:#152640;}}
+    QTextEdit#paper {{background:#fffefa;color:#18232f;border:0;}}
     """
 
 
@@ -104,6 +104,12 @@ class Editor(QTextEdit):
         self.proof_enabled=True
         self.auto_correct=False
         self.spell_issues=[]
+        self._proof_marks=[]
+        self._colour_preview=None
+        self._applied_colour_view=None
+        self._set_selection_palette(False)
+        self.selectionChanged.connect(self.clear_colour_views)
+        self.textChanged.connect(self.clear_colour_views)
         self.document().setDefaultFont(QFont(font_name,size))
         self.setFont(QFont(font_name,size))
         self.setAcceptRichText(True)
@@ -113,6 +119,74 @@ class Editor(QTextEdit):
         self.document().setDocumentMargin(34)
         self.apply_direction(direction)
         self.document().setModified(False)
+
+    def _set_selection_palette(self, show_colour):
+        # The real QTextCursor remains selected, but its normal blue overlay
+        # must not mask the colour being previewed or just applied.
+        palette=self.palette()
+        palette.setBrush(QPalette.ColorRole.Highlight,QBrush(Qt.BrushStyle.NoBrush) if show_colour else QBrush(QColor("#b9d9ff")))
+        palette.setBrush(QPalette.ColorRole.HighlightedText,QBrush(Qt.BrushStyle.NoBrush) if show_colour else QBrush(QColor("#152640")))
+        self.setPalette(palette)
+
+    def _colour_marks(self, view):
+        cursor=self.textCursor()
+        if view is None or not cursor.hasSelection():return []
+        colour,highlight=view
+        mark=QTextEdit.ExtraSelection();mark.cursor=QTextCursor(cursor)
+        if highlight:
+            mark.format.setBackground(QColor(colour) if colour is not None else self.palette().color(QPalette.ColorRole.Base))
+            return [mark]
+        # Preview text colour while preserving each original highlight, even
+        # across mixed-format paragraphs. A selection's ordinary native
+        # background otherwise masks the original character backgrounds.
+        foreground=QColor(colour) if colour is not None else self.palette().color(QPalette.ColorRole.Text)
+        paper=self.palette().color(QPalette.ColorRole.Base)
+        mark.format.setForeground(foreground);mark.format.setBackground(paper)
+        marks=[mark]
+        end=cursor.selectionEnd();start=cursor.selectionStart()
+        block=self.document().findBlock(start)
+        while block.isValid() and block.position()<end:
+            it=block.begin()
+            while not it.atEnd():
+                fragment=it.fragment()
+                if fragment.isValid():
+                    a=max(start,fragment.position());b=min(end,fragment.position()+fragment.length())
+                    background=fragment.charFormat().background()
+                    if a<b and background.style()!=Qt.BrushStyle.NoBrush:
+                        part=QTextEdit.ExtraSelection();part.cursor=QTextCursor(self.document())
+                        part.cursor.setPosition(a);part.cursor.setPosition(b,QTextCursor.MoveMode.KeepAnchor)
+                        part.format.setForeground(foreground);part.format.setBackground(background);marks.append(part)
+                it+=1
+            block=block.next()
+        return marks
+
+    def _refresh_colour_view(self):
+        view=self._colour_preview if self._colour_preview is not None else self._applied_colour_view
+        marks=self._colour_marks(view)
+        self._set_selection_palette(bool(marks))
+        self.setExtraSelections(self._proof_marks+marks)
+        self.viewport().update()
+
+    def preview_colour(self, colour, highlight):
+        if not self.textCursor().hasSelection():return
+        self._colour_preview=(QColor(colour) if colour is not None else None,highlight)
+        self._refresh_colour_view()
+
+    def end_colour_preview(self):
+        if self._colour_preview is None:return
+        self._colour_preview=None
+        self._refresh_colour_view()
+
+    def show_applied_colour(self, colour, highlight):
+        self._colour_preview=None
+        self._applied_colour_view=(QColor(colour) if colour is not None else None,highlight) if self.textCursor().hasSelection() else None
+        self._refresh_colour_view()
+
+    def clear_colour_views(self):
+        if self._colour_preview is None and self._applied_colour_view is None:return
+        self._colour_preview=None
+        self._applied_colour_view=None
+        self._refresh_colour_view()
 
     def apply_direction(self, direction):
         cur=self.textCursor()
@@ -303,7 +377,8 @@ class Editor(QTextEdit):
                     selection.format.setUnderlineColor(QColor("#d83f50"));underlines.append(selection)
                     if len(self.spell_issues)>=1000:break
                 block=block.next()
-        self.setExtraSelections(underlines)
+        self._proof_marks=underlines
+        self._refresh_colour_view()
         return self.spell_issues
 
     def issue_at(self,position):
@@ -1069,11 +1144,26 @@ class MainWindow(QMainWindow):
         b=QToolButton();b.setText(label);b.setAccessibleName(label)
         b.setFocusPolicy(Qt.FocusPolicy.NoFocus);b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         b.setIconSize(QSize(18,18));b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        b.setToolTip(f"{label} — choose a colour or reset")
+        b.setToolTip(f"{label} — hover to preview, click to apply or reset")
         menu=QMenu(b);b.setMenu(menu)
+        swatches=set()
+        preview_editor=[None]
+        def begin():
+            preview_editor[0]=self.editor()
+        def hover(action):
+            ed=preview_editor[0]
+            if ed is not None:
+                if action in swatches:ed.preview_colour(action.data(),highlight)
+                else:ed.end_colour_preview()
+        def finish():
+            ed=preview_editor[0];preview_editor[0]=None
+            if ed is not None:ed.end_colour_preview()
+        menu.aboutToShow.connect(begin)
+        menu.hovered.connect(hover)
+        menu.aboutToHide.connect(finish)
         for name,value in (("No highlight" if highlight else "Default text colour",None),*(HIGHLIGHT_COLOURS if highlight else TEXT_COLOURS)):
             action=menu.addAction(name)
-            action.setData(value)
+            action.setData(value);swatches.add(action)
             action.triggered.connect(lambda checked=False,c=value,h=highlight:self.apply_text_colour(c,h))
             if value is None:menu.addSeparator()
         menu.addSeparator()
@@ -1103,6 +1193,7 @@ class MainWindow(QMainWindow):
             if highlight:fmt.setBackground(brush)
             else:fmt.setForeground(brush)
             ed.mergeCurrentCharFormat(fmt)
+            ed.show_applied_colour(colour,highlight)
             ed.setFocus()
             self.sync_colour_controls(ed)
 
@@ -1110,8 +1201,20 @@ class MainWindow(QMainWindow):
         if ed:=self.editor():
             brush=ed.currentCharFormat().background() if highlight else ed.currentCharFormat().foreground()
             initial=brush.color() if brush.style()!=Qt.BrushStyle.NoBrush else QColor("#fff176" if highlight else "#18232f")
-            c=QColorDialog.getColor(initial,self,"Highlight colour" if highlight else "Text colour")
-            if c.isValid():self.apply_text_colour(c,highlight)
+            dialog=QColorDialog(initial,self)
+            dialog.setWindowTitle("Highlight colour" if highlight else "Text colour")
+            # Use the Qt dialog on both platforms so changes reliably emit
+            # currentColorChanged, including keyboard-driven colour changes.
+            dialog.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog,True)
+            dialog.currentColorChanged.connect(lambda c:ed.preview_colour(c,highlight))
+            ed.preview_colour(initial,highlight)
+            try:
+                accepted=dialog.exec()==QDialog.DialogCode.Accepted
+                colour=dialog.selectedColor()
+            finally:
+                ed.end_colour_preview()
+                dialog.deleteLater()
+            if accepted and colour.isValid():self.apply_text_colour(colour,highlight)
 
     def insert_image(self):
         if ed:=self.editor():
