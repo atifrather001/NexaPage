@@ -15,6 +15,7 @@ import re
 import unicodedata
 
 from .keyboard import ROMAN
+from .context_model import ContextModel
 
 ASSETS = Path(__file__).parent / "assets" / "language"
 LETTERS = r"\u0621-\u063a\u0641-\u064a\u066e-\u066f\u0671-\u06d3\u06d5\u06ee-\u06ef\u06fa-\u06fc"
@@ -506,7 +507,22 @@ AMBIGUOUS_ROMAN = {
     "taref": ("تعریف", "طرف", "تعارف"),
     "naye": ("نئے", "نے"),
     "tek": ("تک", "ٹھیک", "ٹیک"),
+    "sher": ("شیر", "شعر"),
+    "aam": ("عام", "آم"),
+    "hal": ("حل", "حال", "ہل"),
+    "haal": ("حال", "ہال"),
+    "per": ("پر", "پیر", "پڑ"),
+    "aman": ("امن", "امان"),
 }
+# These extremely common grammatical forms retain the trusted default
+# automatically, but permit a contextual alternative for conjunctions.
+CONTEXT_ALTERNATES = {
+    "ke": ("کے", "کہ"),
+    "kay": ("کے", "کہ"),
+    "k": ("کے", "کہ"),
+}
+CONTEXT_SENSITIVE = frozenset(AMBIGUOUS_ROMAN) | frozenset(CONTEXT_ALTERNATES)
+
 
 def starter_lookup(word, custom=None):
     """Same curated inflections even while the larger dictionary is loading."""
@@ -522,6 +538,108 @@ def starter_lookup(word, custom=None):
         return RomanResult(generated[key][:6], False, "Inflection variants")
     return RomanResult((), False, "Dictionary loading")
 
+
+# Preserve sentence and script boundaries. Neighbouring Roman words are only
+# used as context if the trusted starter/personal dictionary can read them.
+_CONTEXT_TOKEN = re.compile(r"(?P<urdu>"+URDU_TOKEN.pattern+r")|(?P<roman>"+ROMAN_TOKEN.pattern+r")|(?P<other>[^\s]|[\r\n\u2028\u2029])")
+
+def context_words(text,custom=None,*,left=True):
+    segment=text[-500:] if left else text[:500]
+    matches=list(_CONTEXT_TOKEN.finditer(segment))
+    tokens=[]
+    for match in reversed(matches) if left else matches:
+        if match.lastgroup=="other":break
+        if match.lastgroup=="urdu":
+            words=[normalise_urdu(match.group())]
+        else:
+            result=starter_lookup(match.group(),custom)
+            if not result.automatic or not result.choices:break
+            words=URDU_TOKEN.findall(normalise_urdu(result.choices[0]))
+            if not words:break
+        tokens.extend(reversed(words) if left else words)
+        if len(tokens)>=2:break
+    tokens=tokens[:2]
+    return tuple(reversed(tokens) if left else tokens)
+
+def reviewed_context_hint(key,left,right):
+    """Small reviewed colloquial patterns; never auto-commit these hints."""
+    if key=="naye" and len(right)>=2 and right[0] in {"کپڑے","جوتے","دوست","مکان","گھر"} and right[1] in {"پہنوں","خریدوں","لوں","بناؤں","دیکھوں","لائیں"}:
+        return "نئے"
+    if key=="aam":
+        if left and left[-1] in {"میں","ہم","تم","وہ","آپ"} and right and right[0] in {"کھاتا","کھاتی","کھاتے","کھاؤں","کھائیں","خریدتا","خریدتی"}:return "آم"
+        if right and right[0] in {"آدمی","لوگ","طور","حالات","بات","رواج"}:return "عام"
+    if key=="hal" and len(left)>=2 and left[-2] in {"آپ","تم","اس","ان","میرا","میری"} and left[-1]=="کا" and right and right[0] in {"کیسا","کیا"}:return "حال"
+    if key=="sher":
+        if right and right[0] in {"سناؤ","پڑھو","لکھو","سنائیں","پڑھیں"}:return "شعر"
+        if "جنگل" in left or right and right[0] in {"دھاڑتا","دھاڑا","شکار"}:return "شیر"
+    if key=="tek" and left and left[-1]=="جب" and tuple(right[:2]) in {("ہو","جاؤ"),("ہو","جائیں"),("ہو","گیا"),("ہو","گئے")}:return "ٹھیک"
+    return None
+
+def contextual_preference_key(word,left,right):
+    # Only store a tiny local neighbouring window, not full prose.
+    return "|".join((normalise_roman(word)," ".join(left)," ".join(right))) if left or right else ""
+
+def contextual_result(word,result,left,right,model=None,known=None,preferences=None):
+    """Rank a bounded candidate list with a surrounding sentence context.
+
+    Trusted personal entries always win. Unvetted phonetic guesses are never
+    auto-committed; even corpus matches need strong positive evidence.
+    """
+    if not result.choices or result.source=="Personal dictionary":return result
+    key=normalise_roman(word)
+    if key in CONTEXT_ALTERNATES:
+        choices=CONTEXT_ALTERNATES[key]
+        # Reviewed grammatical cues for the ubiquitous conjunction کہ.
+        # These work immediately, even while the corpus model loads.
+        speech={"کہا","کہیے","کہیں","کہتا","کہتی","کہتے","بتایا","پوچھا","سوچا","لگا","مانا","لکھا","سنا","فرمایا"}
+        phrases={("پتا","ہے"),("پتہ","ہے"),("معلوم","ہے"),("امید","ہے"),("لگتا","ہے"),("سنا","ہے"),("جانتے","ہیں"),("جانتا","ہوں"),("کہا","تھا")}
+        if left and (left[-1] in speech or tuple(left[-2:]) in phrases):
+            return RomanResult(("کہ","کے"),True,"Context match")
+        # Strong possessive pronoun cues preserve fluent typing. Otherwise
+        # ask the corpus which sense fits, and leave weak matches for choice.
+        if left and left[-1] in {"آپ","اس","ان","کس","جس","جن","کسی"}:
+            return RomanResult(("کے","کہ"),True,"Context match")
+        if model is not None and (left or right):
+            rank=model.rank(choices,left,right)
+            if rank.strong_two_sided or rank.strong_left:
+                return RomanResult(rank.choices,True,"Context match")
+            if rank.observed:choices=rank.choices
+        preferred=(preferences or {}).get(contextual_preference_key(word,left,right))
+        if preferred in choices:
+            return RomanResult((preferred,*[v for v in choices if v!=preferred]),False,"Learned context")
+        return RomanResult(choices,False,"Context suggestion" if left or right else "Spelling variants")
+    choices=result.choices
+    hint=reviewed_context_hint(key,left,right)
+    if hint in choices:
+        return RomanResult((hint,*[v for v in choices if v!=hint]),False,"Context suggestion")
+    # Pronoun cue is a preference only, not a definitive grammatical decision.
+    if key=="naye" and left and left[-1] in {"میں","ہم","آپ","تم","اس","ان","کس","جن","جس"}:
+        choices=("نے","نئے")
+    preferred=(preferences or {}).get(contextual_preference_key(word,left,right))
+    if preferred in choices and key in CONTEXT_SENSITIVE:
+        # A learned preference changes ranking only. It cannot force the
+        # wrong sense when a different context appears.
+        return RomanResult((preferred,*[v for v in choices if v!=preferred]),False,"Learned context")
+    if model is None or not (left or right):
+        return RomanResult(choices,result.automatic,result.source)
+    # Keep the precise, curated dictionary entries (and learned overrides)
+    # authoritative. Context is meant to disambiguate, not replace them with
+    # statistically popular unrelated words.
+    if result.automatic:return RomanResult(choices,True,result.source)
+    rank=model.rank(choices,left,right)
+    if not rank.observed:return RomanResult(choices,False,result.source)
+    # An ambiguous word with just left context may still be followed by
+    # something unexpected: e.g. میں نئے کپڑے vs میں نے کام کیا.
+    # Require corroborating right context before auto-committing it.
+    exact=result.source=="Expanded dictionary"
+    supported=all(known(w) for w in URDU_TOKEN.findall(rank.choices[0])) if known else False
+    automatic=(supported and ((exact and rank.strong_left) or
+               ((exact or key in AMBIGUOUS_ROMAN) and rank.strong_two_sided)))
+    return RomanResult(rank.choices,automatic,"Context match" if automatic else "Context suggestion")
+
+def contextual_starter_lookup(word,custom=None,before="",after="",preferences=None):
+    result=starter_lookup(word,custom)
+    return contextual_result(word,result,context_words(before,custom),context_words(after,custom,left=False),preferences=preferences)
 
 def ending_compatible(key: str, word: str) -> bool:
     # In colloquial Roman Urdu -ay/-ey and -i/-ee encode different endings.
@@ -569,6 +687,7 @@ class UrduLanguage:
         for v in CORRECTIONS.values():
             self.words.update(normalise_urdu(w) for w in URDU_TOKEN.findall(v))
         self.expanded,self.expanded_pair_count=self.load_expanded(directory)
+        self.context_model=ContextModel(directory/"context")
         self.expanded_aliases=defaultdict(list)
         for key in self.expanded:
             if len(key)>=3:
@@ -712,6 +831,11 @@ class UrduLanguage:
             return RomanResult(tuple(dict.fromkeys([custom[key],*result.choices]))[:6],True,"Personal dictionary")
         return result
 
+    def lookup_contextual(self,word,custom=None,before="",after="",preferences=None):
+        return contextual_result(word,self.lookup(word,custom),
+                                 context_words(before,custom),context_words(after,custom,left=False),
+                                 self.context_model,self.known,preferences)
+
     @staticmethod
     def approximate(key):
         if (not re.fullmatch("[a-z']{3,32}",key) or
@@ -729,18 +853,24 @@ class UrduLanguage:
             i+=1
         return "".join(output)
 
-    def convert_text(self, text: str, custom=None) -> str:
-        # Convert only confident whole words; preserve spacing, punctuation,
-        # existing Urdu, and uncertain words. Explicit typing can pick guesses.
-        def replace(m):
-            s=text[max(0,m.start()-12):m.end()+12]
-            # Preserve addresses/URLs and alphanumeric identifiers.
-            if (m.start()>0 and text[m.start()-1].isalnum() or
-                m.end()<len(text) and text[m.end()].isalnum() or
-                "://" in s or "@" in s):return m.group()
-            r=self.lookup(m.group(),custom)
-            return r.choices[0] if r.automatic else m.group()
-        return ROMAN_TOKEN.sub(replace,text)
+    def convert_text(self, text: str, custom=None,*,context=True,preferences=None) -> str:
+        # Decode the selected text left-to-right, with trusted Roman/Urdu
+        # lookahead. Preserve uncertain tokens, spacing, identifiers and URLs.
+        parts=[];tail="";pos=0
+        def append(value):
+            nonlocal tail
+            parts.append(value);tail=(tail+value)[-500:]
+        for m in ROMAN_TOKEN.finditer(text):
+            append(text[pos:m.start()])
+            area=text[max(0,m.start()-12):m.end()+12]
+            protected=((m.start()>0 and text[m.start()-1].isalnum()) or
+                       (m.end()<len(text) and text[m.end()].isalnum()) or
+                       "://" in area or "@" in area)
+            result=None if protected else (self.lookup_contextual(m.group(),custom,tail,text[m.end():m.end()+500],preferences) if context else self.lookup(m.group(),custom))
+            append(result.choices[0] if result and result.automatic and result.choices else m.group())
+            pos=m.end()
+        append(text[pos:])
+        return "".join(parts)
 
     def learn(self, word: str):
         n=normalise_urdu(word)

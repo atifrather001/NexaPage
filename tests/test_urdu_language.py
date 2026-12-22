@@ -139,6 +139,57 @@ class UrduLanguageTests(unittest.TestCase):
             e.clear();QTest.keyClicks(e,"allah abba ji ko bakshay.")
             self.assertEqual(e.toPlainText(),"اللہ ابا جی کو بخشے۔")
 
+    def test_context_model_signature_and_ranking(self):
+        model=self.engine.context_model
+        self.assertGreater(model.metadata["training_tokens"],6_000_000)
+        self.assertGreater(len(model.bigram),77_000)
+        self.assertGreater(len(model.trigram),38_000)
+        cases=[
+            ("taref","خالہ کی "," جائیں گے","طرف"),
+            ("taref","انہوں نے اس کی "," کی","تعریف"),
+            ("naye","میں "," کپڑے پہنوں گا","نئے"),
+            ("naye","میں "," کتاب پڑھی","نے"),
+            ("sher","ایک "," سناؤ","شعر"),
+            ("sher","جنگل میں "," رہتا ہے","شیر"),
+            ("hal","مسئلے کا "," تلاش کرو","حل"),
+            ("hal","آپ کا "," کیسا ہے","حال"),
+            ("aam","میں "," کھاتا ہوں","آم"),
+            ("aam","یہ ایک "," آدمی ہے","عام"),
+            ("ke","امید ہے "," وہ آئے گا","کہ"),
+            ("ke","آپ "," گھر","کے"),
+        ]
+        for key,before,after,expected in cases:
+            r=self.engine.lookup_contextual(key,before=before,after=after)
+            self.assertEqual(r.choices[0],expected,(key,before,after,r))
+        self.assertFalse(self.engine.lookup_contextual("naye",before="میں ").automatic)
+        self.assertFalse(self.engine.lookup_contextual("unknownword",before="میں ",after=" کتاب پڑھی").automatic)
+        self.assertEqual(self.engine.lookup_contextual("sher",{"sher":"شعر"},before="جنگل ").choices[0],"شعر")
+        self.assertEqual(self.engine.convert_text("umeed hai ke woh aaye ga"),"امید ہے کہ وہ آئے گا")
+        self.assertEqual(self.engine.convert_text("aap ke ghar"),"آپ کے گھر")
+        self.assertIn("https://example.com",self.engine.convert_text("https://example.com"))
+
+    def test_context_learning_and_editor_lookahead(self):
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL);e.engine_provider=lambda:self.engine
+        QTest.keyClicks(e,"umeed hai ke ")
+        self.assertEqual(e.toPlainText(),"امید ہے کہ ")
+        e.clear();QTest.keyClicks(e,"aap ke ghar ")
+        self.assertEqual(e.toPlainText(),"آپ کے گھر ")
+        e.clear();e.setPlainText("کل ہم خالہ کی taref جائیں گے۔")
+        c=e.textCursor();c.setPosition(len("کل ہم خالہ کی "));c.setPosition(c.position()+5,QTextCursor.MoveMode.KeepAnchor);e.setTextCursor(c)
+        target,word=e.roman_word(existing=True)
+        self.assertEqual(e.roman_result(word,target).choices[0],"طرف")
+        QTest.keyClick(e,Qt.Key.Key_Tab)
+        self.assertEqual(e.toPlainText(),"کل ہم خالہ کی طرف جائیں گے۔")
+        self.assertNotIn("taref",e.lexicon)
+        self.assertTrue(e.context_preferences)
+        e.undo();self.assertEqual(e.toPlainText(),"کل ہم خالہ کی taref جائیں گے۔")
+        e.clear();e.setPlainText("میں naye کپڑے پہنوں گا")
+        c=e.textCursor();c.setPosition(len("میں "));c.setPosition(c.position()+4,QTextCursor.MoveMode.KeepAnchor);e.setTextCursor(c)
+        target,word=e.roman_word(existing=True)
+        self.assertEqual(e.roman_result(word,target).choices[0],"نئے")
+        e.context_enabled=False;e.clear();QTest.keyClicks(e,"umeed hai ke ")
+        self.assertEqual(e.toPlainText(),"امید ہے کے ")
+
     def test_expanded_aksharantar_candidates(self):
         self.assertGreater(len(self.engine.expanded),81000)
         self.assertGreater(self.engine.expanded_pair_count,85000)

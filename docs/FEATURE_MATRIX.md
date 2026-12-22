@@ -13,7 +13,7 @@ describe its current source implementation, not a signed production release.
 | Nastaliq and Naskh fonts | Specialized InPage font families | Bundled Noto fonts, system fonts and licensed TTF/OTF import |
 | Nastaliq kerning, elongation, alternate glyph shapes | Specialized typographic controls | Partial: standard Qt/OpenType shaping, no equivalent specialist controls |
 | Keyboard input | In-app and user-defined keyboards | Phonetic Urdu, Arabic, system keyboard and on-screen keys; custom layouts not yet supported |
-| Roman Urdu | Word completion advertised; equivalent letter-to-Urdu workflow not established from cited sources | Offline Roman Urdu candidates (~88,000 distinct input forms), inflections, typo suggestions, limited contextual ranking and local preferences |
+| Roman Urdu | Word completion advertised; equivalent letter-to-Urdu workflow not established from cited sources | Offline Roman Urdu candidates (~88,000 distinct input forms), inflections, typo suggestions, statistical phrase ranking from 6 million training tokens, and context-specific local preferences |
 | Spellchecking and correction | Spellcheck and autocorrection | Implemented dictionary-based proofing; contextual grammar not yet supported |
 | Text editing and formatting | Rich editing, lists and multi-level history | Rich text, accessible text colour/highlight palettes, single-level lists, undo/redo, find and replace |
 | Page setup, margins, rulers | Publishing layout tools | Paper settings, rulers, zoom, native Print and Print preview, and PDF/print pagination; live multi-page layout missing |
@@ -31,7 +31,7 @@ describe its current source implementation, not a signed production release.
 
 ## Development priorities
 
-1. Strengthen contextual Roman Urdu and proofing with authentic sentence tests.
+1. Validate contextual Roman Urdu with genuine user typing and extend grammar/proofing coverage.
 2. Implement genuine editable pagination, page breaks and reusable headers/footers.
 3. Add linked text frames, newspaper columns and floating objects.
 4. Implement styles, section numbering, notes, contents and book navigation.

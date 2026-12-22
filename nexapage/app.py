@@ -17,7 +17,7 @@ from .document import PageSettings, PAGE_SIZES, atomic_write, open_document, sav
 from .keyboard import PHONETIC, ARABIC, key_for
 from .workspace import PageCanvas
 from .document import PAPER_MM
-from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup, AMBIGUOUS_ROMAN, RomanResult
+from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup, CONTEXT_SENSITIVE, contextual_starter_lookup, context_words, contextual_preference_key
 from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail, colour_icon
 from .themes import THEMES, get_theme
 from concurrent.futures import ThreadPoolExecutor
@@ -98,6 +98,8 @@ class Editor(QTextEdit):
         self.page=PageSettings()
         self.mode=mode
         self.lexicon={}
+        self.context_preferences={}
+        self.context_enabled=True
         self.engine_provider=language
         self.proof_enabled=True
         self.auto_correct=False
@@ -171,27 +173,41 @@ class Editor(QTextEdit):
                 return cur,m.group()
         return None,""
 
+    def surrounding_text(self,target):
+        if target is None:return "",""
+        left=QTextCursor(target);left.setPosition(target.selectionStart())
+        left.movePosition(QTextCursor.MoveOperation.StartOfBlock,QTextCursor.MoveMode.KeepAnchor)
+        right=QTextCursor(target);right.setPosition(target.selectionEnd())
+        right.movePosition(QTextCursor.MoveOperation.EndOfBlock,QTextCursor.MoveMode.KeepAnchor)
+        return left.selectedText()[-500:],right.selectedText()[:500]
+
     def roman_result(self,word,target=None):
         engine=self.engine_provider()
-        # While the full dictionary is being prepared, use the starter
-        # dictionary instead of blocking the editor.
-        result=engine.lookup(word,self.lexicon) if engine is not None else starter_lookup(word,self.lexicon)
-        # A short, deliberately conservative contextual hint: after a
-        # pronoun, "naye" often means نے. Both readings remain available
-        # (میں نئے کپڑے is equally legitimate), so never auto-commit.
-        if normalise_roman(word)=="naye" and result.source=="Spelling variants" and target is not None:
-            prefix=QTextCursor(target);prefix.setPosition(target.selectionStart())
-            prefix.movePosition(QTextCursor.MoveOperation.StartOfBlock,QTextCursor.MoveMode.KeepAnchor)
-            previous=prefix.selectedText().split()
-            if previous and normalise_urdu(previous[-1]) in {"میں","ہم","آپ","تم","اس","ان","کس","جن","جس"}:
-                return RomanResult(("نے","نئے"),False,result.source)
-        return result
+        if not self.context_enabled:
+            return engine.lookup(word,self.lexicon) if engine else starter_lookup(word,self.lexicon)
+        before,after=self.surrounding_text(target)
+        if engine is not None:
+            return engine.lookup_contextual(word,self.lexicon,before,after,self.context_preferences)
+        return contextual_starter_lookup(word,self.lexicon,before,after,self.context_preferences)
 
     def replace_roman_target(self,cur,word,value,remember=False):
         if cur.selectedText()!=word:return False
+        key=normalise_roman(word)
+        context_key=""
+        # Ambiguous words are learned in a context-specific way rather than
+        # silently replacing every future occurrence.
+        if remember and self.context_enabled and key in CONTEXT_SENSITIVE:
+            before,after=self.surrounding_text(cur)
+            context_key=contextual_preference_key(word,context_words(before,self.lexicon),
+                                                 context_words(after,self.lexicon,left=False))
         cur.insertText(value);self.setTextCursor(cur)
-        if remember and normalise_roman(word) not in AMBIGUOUS_ROMAN:
-            self.lexicon[normalise_roman(word)]=value;self.preferences_changed.emit()
+        if remember and key not in CONTEXT_SENSITIVE:
+            self.lexicon[key]=value;self.preferences_changed.emit()
+        elif context_key:
+            self.context_preferences[context_key]=value
+            while len(self.context_preferences)>2000:
+                self.context_preferences.pop(next(iter(self.context_preferences)))
+            self.preferences_changed.emit()
         return True
 
     def convert_roman(self, option=None, remember=False, explicit=False):
@@ -356,6 +372,9 @@ class MainWindow(QMainWindow):
             if self.mode=="Urdu phonetic":self.mode="Roman Urdu"
             self.settings.setValue("input",self.mode);self.settings.setValue("word_input_v3",True)
         if self.mode not in MODES:self.mode="Roman Urdu"
+        self.context_enabled=self.settings.value("roman_context_enabled",True,type=bool)
+        self.context_preferences=self.settings.value("roman_context_preferences",{})
+        if not isinstance(self.context_preferences,dict):self.context_preferences={}
         self.proof_enabled=self.settings.value("urdu_proofing",True,type=bool)
         self.auto_correct=self.settings.value("urdu_auto_correct",False,type=bool)
         self.engine=None
@@ -638,6 +657,7 @@ class MainWindow(QMainWindow):
 
     def save_language_preferences(self):
         self.settings.setValue("roman_dictionary",self.lexicon)
+        self.settings.setValue("roman_context_preferences",self.context_preferences)
         if self.engine:self.settings.setValue("urdu_personal_words",sorted(self.engine.user_words))
 
     def set_proofing(self,on):
@@ -715,7 +735,7 @@ class MainWindow(QMainWindow):
         if not c.hasSelection():self.statusBar().showMessage("Select Roman Urdu text first.",4000);return
         if not self.engine:self.statusBar().showMessage("Urdu dictionary is preparing.",3000);return
         original=c.selectedText().replace("\u2029","\n")
-        converted=self.engine.convert_text(original,self.lexicon)
+        converted=self.engine.convert_text(original,self.lexicon,context=self.context_enabled,preferences=self.context_preferences)
         if converted==original:self.statusBar().showMessage("No confident Roman Urdu words found.",4000);return
         c.insertText(converted);ed.setTextCursor(c);ed.setFocus()
 
@@ -932,6 +952,8 @@ class MainWindow(QMainWindow):
         direction=LTR if self.mode==MODES[0] else RTL
         ed=Editor(self.mode,self.font_name,self.font_size,direction)
         ed.lexicon=self.lexicon
+        ed.context_preferences=self.context_preferences
+        ed.context_enabled=self.context_enabled
         ed.engine_provider=lambda:self.engine
         ed.proof_enabled=self.proof_enabled
         ed.auto_correct=self.auto_correct
@@ -1002,12 +1024,12 @@ class MainWindow(QMainWindow):
             if result.choices and target is not None and not ed.append_candidate_space(target):
                 self.suggest_info.setText("Replace word · choose or Tab")
             else:
-                self.suggest_info.setText("Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Dictionary · choose or Tab" if result.source.startswith("Expanded") else "Choose or Tab" if result.choices else "Keep as typed")
+                self.suggest_info.setText("Context · Space accepts" if result.source=="Context match" else "Context · choose or Tab" if result.source in {"Context suggestion","Learned context"} else "Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Dictionary · choose or Tab" if result.source.startswith("Expanded") else "Choose or Tab" if result.choices else "Keep as typed")
         else:self.suggest_info.setText("Type words in English letters; Space commits known words")
         for i,b in enumerate(self.suggest_buttons):
             b.setVisible(i<len(self.visible_candidates))
             if i<len(self.visible_candidates):
-                b.setText(f"{i+1} · {self.visible_candidates[i]}");b.setAccessibleName(f"{i+1}: {self.visible_candidates[i]}");b.setToolTip(f"{shortcut}{i+1}: choose {self.visible_candidates[i]}" + (" for this occurrence" if normalise_roman(word) in AMBIGUOUS_ROMAN else " and remember this spelling"))
+                b.setText(f"{i+1} · {self.visible_candidates[i]}");b.setAccessibleName(f"{i+1}: {self.visible_candidates[i]}");b.setToolTip(f"{shortcut}{i+1}: choose {self.visible_candidates[i]}" + (" for this context" if normalise_roman(word) in CONTEXT_SENSITIVE else " and remember this spelling"))
         self.keep_button.setVisible(bool(word and roman))
 
     def call_editor(self,method):
@@ -1301,7 +1323,7 @@ class MainWindow(QMainWindow):
         else:self.set_theme(original,persist=False)
 
     def show_settings(self):
-        d=QDialog(self);d.setWindowTitle("NexaPage Settings");d.resize(570,370)
+        d=QDialog(self);d.setWindowTitle("NexaPage Settings");d.resize(610,440)
         l=QFormLayout(d); theme=QComboBox();theme.addItems([t.name for t in THEMES]);theme.setCurrentText(self.theme)
         original_theme=self.theme
         theme.currentTextChanged.connect(lambda name:self.set_theme(name,persist=False))
@@ -1310,6 +1332,12 @@ class MainWindow(QMainWindow):
         size=QSpinBox();size.setRange(6,144);size.setValue(self.font_size);size.setSuffix(" pt")
         auto=QCheckBox("Save local recovery snapshots every 30 seconds");auto.setChecked(self.auto)
         l.addRow("Appearance",theme);l.addRow("Input method",mode);l.addRow("Default document font",font);l.addRow("Default font size",size);l.addRow("Recovery",auto)
+        context=QCheckBox("Rank Roman Urdu using surrounding words (offline)");context.setChecked(self.context_enabled);l.addRow("Sentence context",context)
+        reset_context=QPushButton("Clear learned context choices…")
+        def clear_context():
+            if QMessageBox.question(d,"Clear learned context","Remove locally learned context choices? Your personal Roman dictionary and documents will remain unchanged.")==QMessageBox.StandardButton.Yes:
+                self.context_preferences.clear();self.save_language_preferences();self.update_status()
+        reset_context.clicked.connect(clear_context);l.addRow("Context learning",reset_context)
         proof=QCheckBox("Underline possible Urdu misspellings");proof.setChecked(self.proof_enabled);l.addRow("Urdu proofing",proof)
         auto_correct=QCheckBox("Correct recognized typos as I type");auto_correct.setChecked(self.auto_correct);l.addRow("Auto-correction",auto_correct)
         import_btn=QPushButton("Import TTF / OTF font…");l.addRow("Fonts",import_btn);notice=QLabel("Imported fonts are copied locally for future sessions. Only import fonts you are licensed to use.");notice.setWordWrap(True);l.addRow(notice)
@@ -1331,7 +1359,9 @@ class MainWindow(QMainWindow):
         if d.exec():
             self.theme=theme.currentText();self.font_name=font.currentFont().family();self.font_size=size.value();self.auto=auto.isChecked()
             for k,v in [("theme",self.theme),("font",self.font_name),("font_size",self.font_size),("autosave",self.auto)]:self.settings.setValue(k,v)
-            self.mode_combo.setCurrentText(mode.currentText());self.set_proofing(proof.isChecked());self.set_autocorrect(auto_correct.isChecked());self.apply_theme()
+            self.context_enabled=context.isChecked();self.settings.setValue("roman_context_enabled",self.context_enabled)
+            for i in range(self.tabs.count()):self.tabs.widget(i).editor.context_enabled=self.context_enabled
+            self.mode_combo.setCurrentText(mode.currentText());self.set_proofing(proof.isChecked());self.set_autocorrect(auto_correct.isChecked());self.apply_theme();self.update_status()
         else:self.set_theme(original_theme,persist=False)
     
     def show_about(self):

@@ -1,0 +1,10 @@
+{
+  "source_sha256": "f711c56af77a88ea8036282c9c49243d0319fe0ddf08ea4e88800d0482d6f8d0",
+  "articles": 15706,
+  "training_tokens": 6000356,
+  "unigrams": 6054,
+  "bigrams": 78002,
+  "trigrams": 38171,
+  "minimum_ngram_count": 3,
+  "max_tokens": 6000000
+}

@@ -70,3 +70,27 @@ run on the user's device.
   and not unconditionally converted or accepted as correct by the app.
 - NexaPage application source continues to be MIT; the datasets are separate
   assets under the licenses above. No network access is needed for typing.
+
+## Offline Urdu context ranking statistics (0.2.5)
+
+- Source: Urdu Wikipedia contributors, Wikimedia Wikipedia dataset, snapshot
+  20231101.ur, revision cf584d1dc131caa92a5cb910f41a8b7591b12732:
+  https://huggingface.co/datasets/wikimedia/wikipedia/tree/cf584d1dc131caa92a5cb910f41a8b7591b12732/20231101.ur
+  https://ur.wikipedia.org/
+- Source archive SHA-256:
+  f711c56af77a88ea8036282c9c49243d0319fe0ddf08ea4e88800d0482d6f8d0.
+  The dataset lists CC BY-SA 3.0 and GFDL licenses. The derived aggregate
+  context counts in context/ are distributed separately under CC BY-SA 3.0:
+  https://creativecommons.org/licenses/by-sa/3.0/
+  https://www.gnu.org/copyleft/fdl.html
+- Changes: deterministic article sample, Unicode normalization, tokenization,
+  aggregation, filtering and pruning of frequent word sequences, and gzip
+  serialization. No source articles or complete example sentences are included.
+  The training script is scripts/train_context.py; metadata.json records the
+  sample of 15,706 articles (6,000,356 tokens), 6,054 unigrams, 78,002 bigrams
+  and 38,171 trigrams.
+- Independent evaluation only: Tatoeba Urdu sentences (Tatoeba contributors,
+  CC BY 2.0 France), https://tatoeba.org/en/terms_of_use
+  and https://creativecommons.org/licenses/by/2.0/fr/ .
+  No Tatoeba sentences are distributed with NexaPage or used in training.
+  See docs/CONTEXT_EVALUATION.md for the evaluation protocol and results.

@@ -22,8 +22,8 @@ The example intentionally contains two misspellings to demonstrate the proofing 
 - Bundled Noto Nastaliq Urdu and Noto Naskh Arabic regular/bold fonts, installed
   system fonts, and app-local TTF/OTF import.
 - System input, NexaPage Urdu phonetic mapping, Arabic keyboard and an offline
-  Roman Urdu engine with more than 7,000 curated and rule-derived Roman spellings, phonetic
-  dictionary lookup, visible candidates, and a remembered personal dictionary.
+  Roman Urdu engine with nearly 88,000 distinct input spellings, phonetic
+  dictionary lookup, context-aware candidate ranking, and a personal dictionary.
   Uncertain words remain as typed unless a suggestion is selected. No physical
   Urdu keyboard is required.
 - Offline Urdu proofing against more than 107,000 normalized lexical entries.
@@ -99,8 +99,7 @@ or click an existing Roman word to reopen its suggestions and replace it in plac
 Use the live candidate buttons (or Tab to explicitly choose the first suggestion,
 Command+1–4 on macOS / Ctrl+1–4 on Windows to choose any numbered suggestion)
 to accept alternative or approximate spellings, which NexaPage remembers locally.
-**Keep English** leaves the current word as Latin text. Unknown/ambiguous words
-are not silently guessed. Select existing Roman text and choose Review → Convert
+**Keep English** leaves the current word as Latin text. Uncertain words remain as typed until a suggestion is selected. Select existing Roman text and choose Review → Convert
 selection to convert confident words in the selection (plain text replacement).
 Use **Urdu phonetic** for direct character-by-character keyboard mapping, or
 **System / English** for the operating system's input method. Choose Keyboard to
@@ -130,23 +129,30 @@ The native spelling dictionary, frequency list, and Nexanasikh vocabulary are
 separate licensed data resources documented in
 [nexapage/assets/language/NOTICE.md](nexapage/assets/language/NOTICE.md).
 
-## Expanded offline Roman Urdu lexicon (0.2.5)
+## Expanded offline Roman Urdu lexicon and context ranking (0.2.5)
 
 Nearly 88,000 distinct Roman input spellings are available across the curated
-vocabulary and the expanded Aksharantar candidate data. The import retains
-85,252 distinct normalized pairs before runtime exclusions; new pairs are
-suggestion-only and do not silently auto-correct or change spelling dictionaries.
-Use Tab or Command/Ctrl+1–4 to pick a suggestion. Everyday curated forms and
-personal dictionary entries still commit on Space. The first load happens in
-the background and curated typing works while it loads.
+vocabulary and expanded Aksharantar candidate data (85,252 normalized pairs before
+runtime exclusions). The additional pairs are suggestion-based; they do not
+change the spelling dictionary. Curated and personal entries still commit on
+Space when confident. The language engine loads in the background.
 
-Examples: khaala / khala → خالہ; ne / nay / ney → نے; taraf → طرف;
-tareef → تعریف; taaruf → تعارف. Informal taref offers all three plausible
-words. After a pronoun, naye prioritizes نے but still offers نئے and requires
-explicit selection; one such choice does not permanently override other uses.
-See [language data notices](nexapage/assets/language/NOTICE.md) for attribution
-and separate data licenses. This is expanded dictionary coverage, not a
-contextual language model.
+The context model ranks candidates using 78,002 bigrams and 38,171 trigrams
+derived from over six million Urdu Wikipedia tokens. It uses preceding words
+while typing and may also use following words when revisiting an existing Roman
+word or converting a selection. Strong evidence can commit a candidate on Space;
+uncertain alternatives remain available via Tab or Command/Ctrl+1–4.
+
+Examples: informal `taref` can mean طرف, تعریف or تعارف; `naye` can mean نے
+or نئے; `sher` can mean شیر or شعر. Context-aware choices can be remembered
+locally for similar surroundings without replacing every use of the same Roman
+spelling. Settings lets you disable context ranking and clear remembered
+context choices. No Internet connection, account, API key or downloaded model
+is needed after installation. The model is a small statistical ranker, not a
+general neural language model, grammar checker or guarantee of correct output.
+
+See [evaluation](docs/CONTEXT_EVALUATION.md) for benchmark details and
+[language data notices](nexapage/assets/language/NOTICE.md) for data licenses.
 
 ## Print and document colours
 
@@ -242,6 +248,7 @@ UTF-16-safe proofreading, correction/undo, personal dictionary and input-mode mi
 - `nexapage/document.py`: bounded versioned .nxp format; atomic writes; HTML sanitization
 - `nexapage/keyboard.py`: offline direct-key input mappings and starter lexicon
 - `nexapage/urdu.py`: ranked local Roman Urdu input and spelling checks
+- `nexapage/context_model.py`: bundled statistical phrase ranking
 - `nexapage/ui.py`: original ribbon icons and paper preview
 - `nexapage/assets/language/`: separately licensed lexical data and notices
 - `nexapage/assets/`: approved brand icon, bundled fonts and notices

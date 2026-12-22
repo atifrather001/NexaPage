@@ -43,3 +43,8 @@ Urdu language resources (separate data licenses)
   Expanded Aksharantar Roman Urdu pairs: Dakshina-derived subset CC BY-SA 4.0;
   IndicCorp-mined packaging CC0. See language/NOTICE.md for complete citations,
   source archive hash, original licenses, and documented modifications.
+
+  Offline Urdu context counts: derived from the 2023-11-01 Urdu Wikipedia
+  snapshot (Wikimedia contributors), CC BY-SA 3.0; source dataset also lists
+  GFDL. See language/NOTICE.md for the pinned source, licenses, attribution
+  and documented changes. No source articles or remote inference are bundled.

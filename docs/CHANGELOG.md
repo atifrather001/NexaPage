@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.2.5 — Expanded offline Roman Urdu vocabulary (test build)
+## 0.2.5 — Expanded offline Roman Urdu vocabulary and contextual ranking (test build)
 
+- Rank Roman Urdu alternatives with a compact offline Urdu language model trained on six million Urdu tokens. Commit only confident choices; remember ambiguous selections in similar contexts, with Settings controls to disable ranking and clear those choices.
+- Use following words when revisiting or converting existing text, as well as preceding words while typing. No cloud service or model download required.
 - Bundle 85,252 distinct normalized Urdu–Roman pairs from separately licensed, filtered Aksharantar data; approximately 88,000 distinct Roman forms with curated entries.
 - Rank exact attested and filtered mined pairs before broad phonetic guesses; suggest rather than silently convert unvetted words. Support conservative repeated-vowel variants.
 - Add everyday family names and common particles: khaala/khala, khaloo, mamu, phuphi, ne/nay/ney and taraf/tareef.
-- Ambiguous taref and naye offer meaningful alternatives. The naye ranking considers the prior pronoun but requires explicit choice and does not permanently learn one meaning.
+- Ambiguous taref and naye offer meaningful alternatives. The naye ranking considers surrounding words, requests explicit choice when uncertain, and does not permanently learn one meaning.
 - Correct tek/tak vs teek (تک / ٹھیک), and generate reviewed forms for bakshna / bakhshna (بخشنا), including bakshay / bakhshay (بخشے). Add abba (ابا).
 - Regression tests for expanded data, ambiguous candidates, startup typing, and real user sentences.
 
