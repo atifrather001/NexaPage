@@ -6,6 +6,7 @@
 - Rank exact attested and filtered mined pairs before broad phonetic guesses; suggest rather than silently convert unvetted words. Support conservative repeated-vowel variants.
 - Add everyday family names and common particles: khaala/khala, khaloo, mamu, phuphi, ne/nay/ney and taraf/tareef.
 - Ambiguous taref and naye offer meaningful alternatives. The naye ranking considers the prior pronoun but requires explicit choice and does not permanently learn one meaning.
+- Correct tek/tak vs teek (تک / ٹھیک), and generate reviewed forms for bakshna / bakhshna (بخشنا), including bakshay / bakhshay (بخشے). Add abba (ابا).
 - Regression tests for expanded data, ambiguous candidates, startup typing, and real user sentences.
 
 ## 0.2.4 — Print and rich text colours

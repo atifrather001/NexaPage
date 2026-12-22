@@ -57,6 +57,13 @@ EXTRA = {
     "boht":"بہت", "bohot":"بہت", "bht":"بہت", "buhat":"بہت", "buhut":"بہت",
     "bhot":"بہت", "bahot":"بہت", "beht":"بہت", "bohat":"بہت",
     "thek":"ٹھیک", "thik":"ٹھیک", "thyk":"ٹھیک", "teek":"ٹھیک",
+    "tak":"تک", "takk":"تک", "jabtak":"جب تک", "jabtek":"جب تک",
+    "baksh":"بخش", "bakhsh":"بخش", "bakshna":"بخشنا", "bakhshna":"بخشنا",
+    "bakshnaa":"بخشنا", "bakhshnaa":"بخشنا",
+    "baksha":"بخشا", "bakhsha":"بخشا", "bakshi":"بخشی", "bakhshi":"بخشی",
+    "bakshish":"بخشش", "bakhshish":"بخشش",
+    "bakshdiya":"بخش دیا", "bakhshdiya":"بخش دیا",
+    "abba":"ابا", "abbaa":"ابا",
     "achaa":"اچھا", "acha":"اچھا", "achha":"اچھا", "accha":"اچھا",
     "achay":"اچھے", "achhe":"اچھے", "achi":"اچھی", "acchi":"اچھی",
     "mjy":"مجھے", "mujay":"مجھے", "mujhe":"مجھے", "mujhy":"مجھے", "mujhay":"مجھے",
@@ -312,7 +319,7 @@ VERB_ROOTS = {
     "پھینکنا", "توڑنا", "جوڑنا", "بدلنا", "بڑھنا", "بڑھانا", "گھٹنا",
     "کم کرنا", "لوٹنا", "لوٹانا", "بلانا", "چلانا", "بجھانا", "جلنا",
     "جلانا", "کھلنا", "پھیلانا", "پھیلنا", "مانگنا", "کمانا",
-    "باندھنا", "لڑنا", "مرنا", "جینا", "بھرنا", "سہنا", "جھکنا", "چننا",
+    "باندھنا", "لڑنا", "مرنا", "جینا", "بھرنا", "سہنا", "جھکنا", "چننا", "بخشنا",
 }
 
 # Additional common verbs missing from the inherited vocabulary.
@@ -498,6 +505,7 @@ def curated_vocabulary(directory=ASSETS):
 AMBIGUOUS_ROMAN = {
     "taref": ("تعریف", "طرف", "تعارف"),
     "naye": ("نئے", "نے"),
+    "tek": ("تک", "ٹھیک", "ٹیک"),
 }
 
 def starter_lookup(word, custom=None):

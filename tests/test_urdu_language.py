@@ -116,6 +116,29 @@ class UrduLanguageTests(unittest.TestCase):
             e.clear();QTest.keyClicks(e,"mein ne ");self.assertEqual(e.toPlainText(),"میں نے ")
             e.clear();QTest.keyClicks(e,"maine ");self.assertEqual(e.toPlainText(),"میں نے ")
 
+    def test_tak_and_bakhsh_variants(self):
+        examples = {
+            "tak":"تک", "takk":"تک", "teek":"ٹھیک", "jabtak":"جب تک",
+            "bakshay":"بخشے", "bakhshay":"بخشے", "bakshe":"بخشے", "bakhshe":"بخشے",
+            "bakshna":"بخشنا", "bakhshna":"بخشنا", "bakshain":"بخشیں",
+            "bakhshen":"بخشیں", "bakhshish":"بخشش", "abba":"ابا",
+        }
+        for roman,urdu in examples.items():
+            for result in (starter_lookup(roman),self.engine.lookup(roman)):
+                self.assertEqual(result.choices[0],urdu,roman)
+                self.assertTrue(result.automatic,roman)
+        for result in (starter_lookup("tek"),self.engine.lookup("tek")):
+            self.assertEqual(result.choices,("تک","ٹھیک","ٹیک"))
+            self.assertFalse(result.automatic)
+        e=Editor("Roman Urdu",FONT_NAME,20,RTL)
+        for provider in (lambda:None,lambda:self.engine):
+            e.engine_provider=provider;e.clear()
+            QTest.keyClicks(e,"jab tek");QTest.keyClick(e,Qt.Key.Key_Tab)
+            self.assertEqual(e.toPlainText(),"جب تک ")
+            self.assertNotIn("tek",e.lexicon)
+            e.clear();QTest.keyClicks(e,"allah abba ji ko bakshay.")
+            self.assertEqual(e.toPlainText(),"اللہ ابا جی کو بخشے۔")
+
     def test_expanded_aksharantar_candidates(self):
         self.assertGreater(len(self.engine.expanded),81000)
         self.assertGreater(self.engine.expanded_pair_count,85000)
