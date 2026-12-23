@@ -1,5 +1,7 @@
 # NexaPage
 
+**[Download NexaPage](https://atifrather001.github.io/NexaPage/)**
+
 **Free, open-source multilingual word processing.** An independent, Unicode-first
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
