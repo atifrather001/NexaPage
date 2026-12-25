@@ -41,6 +41,8 @@ def icon(name, colour="#b9d7ff"):
     elif name in ("Right","Left","Center","Justify"):
         for i,w in enumerate([16,10,16,12]):
             x=3 if name in ("Left","Justify") else (19-w if name=="Right" else (22-w)/2);line(x,5+i*4,19 if name=="Justify" else x+w,5+i*4)
+    elif name=="Format Painter":
+        rect(4,3,12,5);path([(16,5),(19,5),(19,11),(11,11),(11,14)]);rect(9,14,4,6)
     elif name=="Check spelling":
         path([(4,13),(9,18),(19,6)]);line(5,6,10,6);line(7,4,7,8)
     elif name=="Convert selection":

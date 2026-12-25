@@ -37,7 +37,7 @@ class SafeHTML(HTMLParser):
     """Keep common rich-text elements, block active content and external images."""
     tags = set("html head body meta p br span div h1 h2 h3 h4 h5 h6 b strong i em u s strike sub sup ul ol li table thead tbody tfoot tr td th hr blockquote pre a font img".split())
     void = {"br","hr","img","meta"}
-    attrs = set("style class align dir width height border cellspacing cellpadding colspan rowspan color size face href src name content charset".split())
+    attrs = set("style class align dir width height border cellspacing cellpadding colspan rowspan color size face href src name content charset start type".split())
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts=[]

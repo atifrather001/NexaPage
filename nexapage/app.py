@@ -5,11 +5,12 @@ from pathlib import Path
 import platform
 import re
 import sys
+import unicodedata
 import uuid
 from datetime import date
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal, QUrl, qVersion
-from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPalette, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextListFormat
+from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPalette, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextLength, QTextTableFormat
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSlider, QSplitter, QListWidget, QListWidgetItem, QTabWidget, QMenu, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget, QInputDialog)
 from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from . import PRODUCT, PUBLISHER, REPOSITORY, __version__
@@ -17,7 +18,8 @@ from .document import PageSettings, PAGE_SIZES, atomic_write, open_document, sav
 from .keyboard import PHONETIC, ARABIC, key_for
 from .workspace import PageCanvas
 from .document import PAPER_MM
-from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup, CONTEXT_SENSITIVE, contextual_starter_lookup, context_words, contextual_preference_key
+from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup, CONTEXT_SENSITIVE, contextual_starter_lookup, context_words, contextual_preference_key, phrase_reading, IZAFAT
+from . import inpage, lists, painter
 from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail, colour_icon
 from .themes import THEMES, get_theme
 from concurrent.futures import ThreadPoolExecutor
@@ -87,7 +89,23 @@ def theme_styles(name="Midnight Sapphire"):
     """
 
 
+class PainterButton(QToolButton):
+    """One click paints once; a double click keeps painting."""
+    started=Signal(bool)
+    def __init__(self):
+        super().__init__();self._double=False
+        self.clicked.connect(self.click_done)
+    def click_done(self):
+        if self._double:self._double=False
+        else:self.started.emit(False)
+    def mouseDoubleClickEvent(self,event):
+        self._double=True
+        super().mouseDoubleClickEvent(event)
+        self.started.emit(True)
+
 class Editor(QTextEdit):
+    clicked_to_paint=Signal()
+    cancel_paint=Signal()
     preferences_changed=Signal()
     proof_refresh=Signal()
     def __init__(self, mode, font_name, size, direction):
@@ -103,6 +121,14 @@ class Editor(QTextEdit):
         self.engine_provider=language
         self.proof_enabled=True
         self.auto_correct=False
+        # Convert every word that has a good Urdu reading, not only the
+        # hand-reviewed ones. Off here; the window applies the user's setting.
+        self.convert_all=False
+        self.auto_lists=True
+        self.urdu_digits=False
+        self._last_conversion=None
+        self._kept_roman=None
+        self.painting=False
         self.spell_issues=[]
         self._proof_marks=[]
         self._colour_preview=None
@@ -206,6 +232,7 @@ class Editor(QTextEdit):
             try: self.textCursor().insertHtml(sanitize_html(source.html()))
             except ValueError: self.insertPlainText(source.text())
         else: self.insertPlainText(source.text())
+        lists.tidy(self.document())
 
     def add_image(self, img):
         if img.isNull(): return
@@ -287,10 +314,36 @@ class Editor(QTextEdit):
     def convert_roman(self, option=None, remember=False, explicit=False):
         cur,word=self.roman_word(existing=explicit)
         if cur is None:return False
+        if option is None and not explicit and self.convert_phrase(cur,word):return True
         result=self.roman_result(word,cur)
-        if not result.choices or (option is None and not result.automatic and not explicit):return False
+        if not result.choices or (option is None and not explicit and not self.commits(word,result)):return False
         if option is not None and option not in result.choices:return False
         return self.replace_roman_target(cur,word,option if option is not None else result.choices[0],remember)
+
+    def commits(self,word,result):
+        engine=self.engine_provider()
+        return engine.commits(word,result,self.convert_all) if engine else result.automatic
+
+    def convert_phrase(self,target,word):
+        """Fix words that only read correctly together: assalam o alaikum,
+        barah karam, tareekh-e-pakistan."""
+        if normalise_roman(word) in self.lexicon:return False
+        engine=self.engine_provider()
+        before,_=self.surrounding_text(target)
+        value=None;length=0
+        compound=next((m for m in IZAFAT.finditer(before+word) if m.end()==len(before+word)),None)
+        if compound and engine and self.convert_all:
+            value=engine.convert_text(compound.group(),self.lexicon,full=True)
+            if value==compound.group():return False
+            length=len(compound.group())-len(word)
+        elif not (word.casefold()=="e" and not self.convert_all) and (phrase:=phrase_reading(word,before)):
+            length=len(phrase[0]);value=phrase[1]
+        if not value:return False
+        cur=QTextCursor(target);end=target.selectionEnd()
+        # The replaced text is Roman or Urdu only: one UTF-16 unit a letter.
+        cur.setPosition(target.selectionStart()-length);cur.setPosition(end,QTextCursor.MoveMode.KeepAnchor)
+        cur.insertText(value);self.setTextCursor(cur)
+        return True
 
     def append_candidate_space(self,target):
         cur=self.textCursor()
@@ -322,7 +375,9 @@ class Editor(QTextEdit):
 
     def insert_boundary(self,char):
         c=self.textCursor();c.beginEditBlock()
-        converted=self.convert_roman() if self.mode=="Roman Urdu" else False
+        _,typed=self.roman_word() if self.mode=="Roman Urdu" else (None,"")
+        kept,self._kept_roman=self._kept_roman,None
+        converted=self.convert_roman() if self.mode=="Roman Urdu" and kept!=(typed,c.position()) else False
         self.auto_correct_word()
         previous=QTextCursor(self.textCursor());previous.movePosition(QTextCursor.MoveOperation.PreviousCharacter,QTextCursor.MoveMode.KeepAnchor)
         if char in ",.?;" and (converted or self.mode=="Urdu phonetic" or URDU_TOKEN.fullmatch(previous.selectedText())):
@@ -331,8 +386,76 @@ class Editor(QTextEdit):
             cursor=self.textCursor();cursor.insertBlock(cursor.blockFormat(),cursor.charFormat());self.setTextCursor(cursor)
         else:self.insertPlainText(char)
         c.endEditBlock()
+        self._last_conversion=(typed,self.textCursor().position(),self.document().revision()) if converted and char!="\n" else None
+
+    def set_painting(self,on):
+        self.painting=on
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.IBeamCursor)
+
+    def mouseReleaseEvent(self,event):
+        super().mouseReleaseEvent(event)
+        if self.painting and event.button()==Qt.MouseButton.LeftButton:self.clicked_to_paint.emit()
+
+    def restore_roman(self):
+        """Backspace straight after a conversion brings the typed word back."""
+        last,self._last_conversion=self._last_conversion,None
+        cursor=self.textCursor()
+        if last is None or cursor.hasSelection() or (cursor.position(),self.document().revision())!=last[1:]:return False
+        self.undo()
+        # The next space must not convert the word that was just restored.
+        self._kept_roman=(last[0],self.textCursor().position())
+        return True
+
+    def list_key(self,event):
+        """Word-style keys inside lists. Returns True when handled."""
+        cursor=self.textCursor();block=cursor.block();key=event.key()
+        enter=key in (Qt.Key.Key_Return,Qt.Key.Key_Enter)
+        shift=bool(event.modifiers()&Qt.KeyboardModifier.ShiftModifier)
+        if enter and shift:
+            # A new line inside the same paragraph or list item.
+            cursor.beginEditBlock()
+            if self.mode=="Roman Urdu":self.convert_roman()
+            self.auto_correct_word()
+            self.textCursor().insertText("\u2028");cursor.endEditBlock();return True
+        if not block.textList():
+            return bool(event.text()==" " and self.auto_lists and self.start_list())
+        at_start=not cursor.hasSelection() and cursor.positionInBlock()==0
+        several=cursor.hasSelection() and len(lists.selected_blocks(cursor))>1
+        if key in (Qt.Key.Key_Tab,Qt.Key.Key_Backtab) and (at_start or several):
+            lists.change_level(cursor,-1 if key==Qt.Key.Key_Backtab or shift else 1);return True
+        empty=at_start and not block.text()
+        if (enter and empty) or (key==Qt.Key.Key_Backspace and at_start):
+            if lists.level_of(block)>1:lists.change_level(cursor,-1)
+            else:lists.clear(cursor)
+            return True
+        if enter and not cursor.hasSelection() and lists.is_check(block):
+            self.insert_boundary("\n")
+            lists.tidy(self.document());lists.set_ticked(self.textCursor().block(),False);return True
+        return False
+
+    def start_list(self):
+        """Turn a typed "1. " or "* " at the start of a paragraph into a list."""
+        cursor=self.textCursor()
+        if cursor.hasSelection():return False
+        typed=cursor.block().text()
+        kind=lists.AUTOFORMAT.get(typed)
+        if not kind or cursor.positionInBlock()!=len(typed):return False
+        with lists.edit(self.document()):
+            head=QTextCursor(cursor.block());head.setPosition(cursor.position(),QTextCursor.MoveMode.KeepAnchor);head.removeSelectedText()
+            lists.apply_kind(self.textCursor(),kind)
+        return True
 
     def keyPressEvent(self,event):
+        # Undo and redo restore complete list states and must stay untouched.
+        history=event.matches(QKeySequence.StandardKey.Undo) or event.matches(QKeySequence.StandardKey.Redo)
+        before=self.document().blockCount();revision=self.document().revision()
+        self.handle_key(event)
+        if history or self.document().revision()==revision:return
+        if self.document().blockCount()!=before:lists.tidy(self.document())
+        elif self.textCursor().block().textList():lists.tidy(self.document(),self.textCursor().block())
+
+    def handle_key(self,event):
+        if self.painting and event.key()==Qt.Key.Key_Escape:self.cancel_paint.emit();return
         modifiers=event.modifiers()
         # Ctrl+1–4 (Command+1–4 on macOS) selects a visible Roman candidate.
         # Leave the usual shortcut handling alone when no candidate is active.
@@ -346,7 +469,11 @@ class Editor(QTextEdit):
                 if index<len(choices) and self.accept_roman_candidate(choices[index]):return
         if modifiers & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.MetaModifier|Qt.KeyboardModifier.AltModifier):
             return super().keyPressEvent(event)
+        if event.key()==Qt.Key.Key_Backspace and self.restore_roman():return
+        if self.list_key(event):return
         char=event.text()
+        if self.urdu_digits and self.mode in ("Roman Urdu","Urdu phonetic") and len(char)==1 and char in "0123456789":
+            self.insertPlainText(inpage.urdu_digits(char));return
         if self.mode=="Roman Urdu":
             if event.key()==Qt.Key.Key_Tab and self.accept_roman_candidate():return
             if char in (" ",",",".","?",";",":","!","\n","\r") or event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter):
@@ -452,6 +579,10 @@ class MainWindow(QMainWindow):
         if not isinstance(self.context_preferences,dict):self.context_preferences={}
         self.proof_enabled=self.settings.value("urdu_proofing",True,type=bool)
         self.auto_correct=self.settings.value("urdu_auto_correct",False,type=bool)
+        self.convert_all=self.settings.value("roman_convert_all",True,type=bool)
+        self.auto_lists=self.settings.value("auto_lists",True,type=bool)
+        self.urdu_digits=self.settings.value("urdu_digits",False,type=bool)
+        self.copied_look=None;self.painter_sticky=False
         self.engine=None
         self._engine_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="urdu-language")
         self._engine_future=self._engine_pool.submit(language)
@@ -467,7 +598,7 @@ class MainWindow(QMainWindow):
         self.recovery=self.data_dir/"recovery"
         self.recovery.mkdir(parents=True,exist_ok=True)
         self.resize(1440,940)
-        self.setMinimumSize(1020,620)
+        self.setMinimumSize(1200,620)
         self.setWindowIcon(QIcon(str(ASSETS/"icon.png")))
         self.setWindowTitle(PRODUCT)
         self.tabs=QTabWidget()
@@ -553,12 +684,15 @@ class MainWindow(QMainWindow):
         self.action(formatting,"Bold",lambda:self.char_format(bold=not self.editor().fontWeight()>=QFont.Weight.Bold) if self.editor() else None)
         self.action(formatting,"Italic",lambda:self.char_format(italic=not self.editor().fontItalic()) if self.editor() else None)
         self.action(formatting,"Underline",lambda:self.char_format(underline=not self.editor().fontUnderline()) if self.editor() else None)
+        self.action(formatting,"Format Painter",lambda:self.start_painter())
+        self.action(formatting,"Copy formatting",self.copy_format,"Ctrl+Shift+C")
+        self.action(formatting,"Paste formatting",self.paste_format,"Ctrl+Shift+V")
         self.action(formatting,"Text colour…",self.text_color)
         self.action(formatting,"Highlight…",lambda:self.text_color(True))
         for name,a in [("Align right",ALIGN.AlignRight),("Align left",ALIGN.AlignLeft),("Center",ALIGN.AlignHCenter),("Justify",ALIGN.AlignJustify)]:self.action(formatting,name,lambda checked=False,v=a:self.align(v))
-        self.action(formatting,"Bullets",lambda:self.list_format(QTextListFormat.Style.ListDisc))
-        self.action(formatting,"Numbered list",lambda:self.list_format(QTextListFormat.Style.ListDecimal))
+        self.list_menu(formatting.addMenu("Lists"))
         self.action(formatting,"Line spacing…",self.line_spacing)
+        self.urdu_menu(self.menuBar().addMenu("&Urdu"))
         view=self.menuBar().addMenu("&View")
         self.action(view,"Zoom in",lambda:self.set_zoom(self.current_canvas().zoom*100+10) if self.editor() else None,"Ctrl++")
         self.action(view,"Zoom out",lambda:self.set_zoom(self.current_canvas().zoom*100-10) if self.editor() else None,"Ctrl+-")
@@ -572,6 +706,7 @@ class MainWindow(QMainWindow):
         self.action(review,"Review Urdu spelling",self.show_proofing)
         self.action(review,"Toggle Urdu spelling",self.toggle_proofing)
         self.action(review,"Convert selected Roman Urdu",self.convert_selection)
+        self.action(review,"Convert whole document to Urdu",self.convert_document)
         self.action(review,"Personal spelling dictionary…",self.manage_words)
         help=self.menuBar().addMenu("&Help")
         self.action(help,"Settings",self.show_settings); self.action(help,"About NexaPage",self.show_about)
@@ -616,6 +751,10 @@ class MainWindow(QMainWindow):
         self.font_box.currentFontChanged.connect(lambda f:self.char_format(fontFamilies=[f.family()]));font.addWidget(self.font_box)
         self.size_box=QSpinBox();self.size_box.setRange(6,144);self.size_box.setValue(self.font_size);self.size_box.setSuffix(" pt");self.size_box.setFixedWidth(72)
         self.size_box.valueChanged.connect(lambda v:self.char_format(fontPointSize=v));font.addWidget(self.size_box)
+        self.painter_button=PainterButton();self.painter_button.setText("Format Painter");self.painter_button.setCheckable(True);self.painter_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.painter_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon);self.painter_button.setToolTip("Copy formatting to other text. Click to paint once, double-click to paint several places, Esc to stop.")
+        self.painter_button.setIcon(ribbon_icon("Format Painter",get_theme(self.theme).accent));self.painter_button.setIconSize(QSize(18,18));self.ribbon_icons.append((self.painter_button,"Format Painter"))
+        self.painter_button.started.connect(self.start_painter);font.addWidget(self.painter_button)
         self.format_actions={}
         for label,tip,value in [("B","Bold","bold"),("I","Italic","italic"),("U","Underline","underline")]:
             a=QAction(label,self);a.setCheckable(True);a.setToolTip(tip)
@@ -630,12 +769,37 @@ class MainWindow(QMainWindow):
         direction,paragraph=group(home,"Paragraph",2)
         buttons(direction,[("RTL",lambda:self.direction(RTL),"Right-to-left"),("LTR",lambda:self.direction(LTR),"Left-to-right")])
         buttons(paragraph,[("Right",lambda:self.align(ALIGN.AlignRight),"Align right"),("Center",lambda:self.align(ALIGN.AlignHCenter),"Center"),("Left",lambda:self.align(ALIGN.AlignLeft),"Align left")])
+        first,second=group(home,"Lists",2)
+        self.list_buttons={}
+        def split(row,text,tip,click,names):
+            b=QToolButton();b.setText(text);b.setToolTip(tip);b.setAccessibleName(tip);b.setCheckable(True);b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup);b.setMenu(self.fill_list_menu(QMenu(b),names))
+            b.clicked.connect(click);row.addWidget(b);self.list_buttons[names]=b
+        split(first,"• ―","Bullets",lambda:self.list_kind(self.last_list_kind("bullet_kind","bullets",lists.BULLET_KINDS)),lists.BULLET_KINDS)
+        split(first,"1. ―","Numbering",lambda:self.list_kind(self.last_list_kind("number_kind","numbers",lists.NUMBER_KINDS)),lists.NUMBER_KINDS)
+        split(first,"1.1 ―","Multilevel list",lambda:self.list_kind("outline"),lists.OUTLINE_KINDS)
+        buttons(second,[("⇤",lambda:self.indent_step(-1),"Decrease list level or indent (Shift+Tab)"),("⇥",lambda:self.indent_step(1),"Increase list level or indent (Tab)")])
+        more=QToolButton();more.setText("More");more.setToolTip("Restart, continue or remove a list");more.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup);more.setMenu(self.list_menu(QMenu(more)));second.addWidget(more)
         home.addStretch()
         insert=tab("Insert")
         content=group(insert,"Content")
         buttons(content,[("Image…",self.insert_image,"Embed an image"),("Table…",self.insert_table,"Insert a table"),
-                         ("• Bullets",lambda:self.list_format(QTextListFormat.Style.ListDisc),"Bulleted list"),("1. Numbering",lambda:self.list_format(QTextListFormat.Style.ListDecimal),"Numbered list"),
                          ("Symbol…",self.insert_symbol,"Insert a special character")]);insert.addStretch()
+        urdu=tab("Urdu")
+        def drop(row,text,menu):
+            b=QToolButton();b.setText(text);b.setFocusPolicy(Qt.FocusPolicy.NoFocus);b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup);b.setMenu(menu(QMenu(b)));row.addWidget(b)
+        nothing="Nothing to change here."
+        marks=group(urdu,"Signs")
+        drop(marks,"Aerab",lambda m:self.symbol_menu(m,inpage.AERAB));drop(marks,"Islamic signs",lambda m:self.symbol_menu(m,inpage.SYMBOLS))
+        shape=group(urdu,"Nastaliq")
+        buttons(shape,[("Stretch (kashida)",self.stretch,"Lengthen the words in the selection or paragraph"),("Remove kashida",lambda:self.urdu_tool(inpage.remove_kashida,nothing),"Take the stretching out again")])
+        drop(shape,"Word spacing",self.spacing_menu)
+        verse=group(urdu,"Poetry")
+        buttons(verse,[("Couplets",lambda:self.poetry(),"Centre the selected lines two by two"),("Side by side",lambda:self.poetry(True),"Set the two misras of each verse in columns")])
+        tools=group(urdu,"Text")
+        buttons(tools,[("۱۲۳",lambda:self.urdu_tool(inpage.urdu_digits,nothing),"Change to Urdu digits"),("123",lambda:self.urdu_tool(inpage.english_digits,nothing),"Change to English digits"),
+                       ("Remove aerab",lambda:self.urdu_tool(inpage.remove_aerab,nothing),"Remove vowel marks"),("Clean up",lambda:self.urdu_tool(inpage.clean_urdu,nothing),"Repair Arabic letters, spacing and punctuation in pasted Urdu")]);urdu.addStretch()
         layout=tab("Layout")
         paper=group(layout,"Paper")
         buttons(paper,[("Page setup…",self.page_setup,"Paper and margins"),("Portrait",lambda:self.set_orientation(False),"Portrait orientation"),("Landscape",lambda:self.set_orientation(True),"Landscape orientation")])
@@ -643,7 +807,7 @@ class MainWindow(QMainWindow):
         buttons(para,[("Justify",lambda:self.align(ALIGN.AlignJustify),"Justify paragraph"),("Line spacing…",self.line_spacing,"Set paragraph line spacing"),("Text colour",self.text_color,"Text colour"),("Highlight",lambda:self.text_color(True),"Highlight text")]);layout.addStretch()
         review=tab("Review")
         text=group(review,"Roman Urdu")
-        buttons(text,[("Convert selection",self.convert_selection,"Convert confident Roman Urdu words in the selected text"),("Roman dictionary",self.edit_dictionary,"Customize a Roman Urdu spelling")])
+        buttons(text,[("Convert selection",self.convert_selection,"Convert the selected Roman Urdu text"),("Convert document",self.convert_document,"Convert all Roman Urdu in this document"),("Roman dictionary",self.edit_dictionary,"Customize a Roman Urdu spelling")])
         spelling=group(review,"Proofing")
         buttons(spelling,[("Check spelling",self.show_proofing,"Review possible Urdu misspellings"),("Toggle spelling",self.toggle_proofing,"Enable or disable live underlines"),("Personal dictionary",self.manage_words,"Manage accepted Urdu words")])
         review.addStretch()
@@ -810,9 +974,75 @@ class MainWindow(QMainWindow):
         if not c.hasSelection():self.statusBar().showMessage("Select Roman Urdu text first.",4000);return
         if not self.engine:self.statusBar().showMessage("Urdu dictionary is preparing.",3000);return
         original=c.selectedText().replace("\u2029","\n")
-        converted=self.engine.convert_text(original,self.lexicon,context=self.context_enabled,preferences=self.context_preferences)
-        if converted==original:self.statusBar().showMessage("No confident Roman Urdu words found.",4000);return
+        converted=self.engine.convert_text(original,self.lexicon,context=self.context_enabled,preferences=self.context_preferences,full=True)
+        if converted==original:self.statusBar().showMessage("No Roman Urdu words found.",4000);return
         c.insertText(converted);ed.setTextCursor(c);ed.setFocus()
+
+    def convert_document(self):
+        if not (ed:=self.editor()):return
+        if not self.engine:self.statusBar().showMessage("Urdu dictionary is preparing.",3000);return
+        convert=lambda text:self.engine.convert_text(text,self.lexicon,context=self.context_enabled,preferences=self.context_preferences,full=True)
+        changed=self.transform_text(convert,whole=True)
+        self.statusBar().showMessage("Converted. Undo brings the Roman text back." if changed else "No Roman Urdu words found.",5000)
+
+    def start_painter(self,sticky=False):
+        """Pick up the look at the cursor, then paint it where the user clicks."""
+        if not (ed:=self.editor()):return self.stop_painter()
+        if self.painter_active() and not sticky:return self.stop_painter()
+        # The first half of a double click has already copied the look.
+        if not self.painter_active():self.copy_format()
+        self.painter_sticky=sticky
+        self.show_painter(True)
+        self.statusBar().showMessage("Select text to paint it. "+("Press Esc when you are done." if sticky else "Double-click the brush to paint several places."),7000)
+        ed.setFocus()
+
+    def painter_active(self):
+        ed=self.editor();return bool(ed and ed.painting)
+
+    def show_painter(self,on):
+        self.painter_button.setChecked(on)
+        for i in range(self.tabs.count()):self.tabs.widget(i).editor.set_painting(on)
+
+    def stop_painter(self):
+        self.painter_sticky=False;self.show_painter(False);self.statusBar().clearMessage()
+
+    def copy_format(self):
+        if ed:=self.editor():self.copied_look=painter.copy_look(ed.textCursor())
+
+    def paste_format(self):
+        ed=self.editor()
+        if not ed or not self.copied_look:self.statusBar().showMessage("Copy formatting first.",4000);return
+        painter.paint(ed.textCursor(),self.copied_look);ed.setFocus();self.sync_format();self.update_status()
+
+    def paint_format(self):
+        self.paste_format()
+        if not self.painter_sticky:self.stop_painter()
+
+    def transform_text(self,change,whole=False):
+        """Rewrite text piece by piece so that its formatting is kept."""
+        if not (ed:=self.editor()):return False
+        cursor=ed.textCursor();document=ed.document()
+        if cursor.hasSelection() and not whole:start,end=cursor.selectionStart(),cursor.selectionEnd()
+        elif whole:start,end=0,document.characterCount()-1
+        else:start,end=cursor.block().position(),cursor.block().position()+cursor.block().length()-1
+        pieces=[];block=document.findBlock(start)
+        while block.isValid() and block.position()<=end:
+            it=block.begin()
+            while not it.atEnd():
+                f=it.fragment();it+=1
+                a=max(start,f.position());b=min(end,f.position()+f.length())
+                if a<b and not f.charFormat().isImageFormat():pieces.append((a,b))
+            block=block.next()
+        changed=False
+        with lists.edit(document):
+            for a,b in reversed(pieces):
+                c=QTextCursor(document);c.setPosition(a);c.setPosition(b,QTextCursor.MoveMode.KeepAnchor)
+                old=c.selectedText();new=change(old)
+                if new!=old:
+                    c.insertText(new,c.charFormat());changed=True;end+=len(new.encode("utf-16-le"))//2-(b-a)
+            if cursor.hasSelection() and not whole:
+                c=QTextCursor(document);c.setPosition(start);c.setPosition(end,QTextCursor.MoveMode.KeepAnchor);ed.setTextCursor(c)
+        ed.setFocus();return changed
 
     def pick_candidate(self,i):
         if (ed:=self.editor()) and i<len(self.visible_candidates):
@@ -1032,10 +1262,14 @@ class MainWindow(QMainWindow):
         ed.engine_provider=lambda:self.engine
         ed.proof_enabled=self.proof_enabled
         ed.auto_correct=self.auto_correct
+        ed.convert_all=self.convert_all;ed.auto_lists=self.auto_lists;ed.urdu_digits=self.urdu_digits
         ed.preferences_changed.connect(self.save_language_preferences)
         ed.proof_refresh.connect(self.refresh_proofing)
+        ed.clicked_to_paint.connect(self.paint_format);ed.cancel_paint.connect(self.stop_painter)
+        ed.set_painting(self.painter_button.isChecked())
         if page: ed.page=page
-        if html is not None: ed.setHtml(html)
+        if html is not None:
+            ed.setHtml(html);lists.tidy(ed.document())
         ed.path=path
         ed.document().setModified(False)
         container=PageCanvas(ed,self.set_zoom,self.theme)
@@ -1073,7 +1307,11 @@ class MainWindow(QMainWindow):
         if not ed or not hasattr(self,"font_box"): return
         f=ed.currentCharFormat()
         self.sync_colour_controls(ed)
-        self.font_box.blockSignals(True); self.font_box.setCurrentFont(ed.currentFont()); self.font_box.blockSignals(False)
+        shown=ed.currentFont()
+        if shown.family()==lists.MARKER_FONT:shown=QFont(lists.body_families(lists.families(f),ed.document())[0])
+        self.font_box.blockSignals(True); self.font_box.setCurrentFont(shown); self.font_box.blockSignals(False)
+        kind=lists.kind_of(ed.textCursor().block())
+        for names,b in self.list_buttons.items():b.setChecked(bool(kind and kind.name in names))
         self.size_box.blockSignals(True); self.size_box.setValue(round(ed.fontPointSize() or self.font_size)); self.size_box.blockSignals(False)
         level=ed.textCursor().blockFormat().headingLevel()
         self.style_box.blockSignals(True);self.style_box.setCurrentIndex(1 if level==1 and ed.fontPointSize()>=36 else min(4,level+1) if level else 0);self.style_box.blockSignals(False)
@@ -1099,7 +1337,7 @@ class MainWindow(QMainWindow):
             if result.choices and target is not None and not ed.append_candidate_space(target):
                 self.suggest_info.setText("Replace word · choose or Tab")
             else:
-                self.suggest_info.setText("Context · Space accepts" if result.source=="Context match" else "Context · choose or Tab" if result.source in {"Context suggestion","Learned context"} else "Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Dictionary · choose or Tab" if result.source.startswith("Expanded") else "Choose or Tab" if result.choices else "Keep as typed")
+                self.suggest_info.setText("Context · Space accepts" if result.source=="Context match" else "Space accepts · Backspace undoes" if ed.commits(word,result) and not result.automatic else "Context · choose or Tab" if result.source in {"Context suggestion","Learned context"} else "Space accepts" if result.automatic else "Approximation · choose or Tab" if result.source=="Phonetic guess" else "Dictionary · choose or Tab" if result.source.startswith("Expanded") else "Choose or Tab" if result.choices else "Keep as typed")
         else:self.suggest_info.setText("Type words in English letters; Space commits known words")
         for i,b in enumerate(self.suggest_buttons):
             b.setVisible(i<len(self.visible_candidates))
@@ -1120,17 +1358,163 @@ class MainWindow(QMainWindow):
             elif k=="underline":fmt.setFontUnderline(v)
             elif k=="fontFamilies":fmt.setFontFamilies(v)
             elif k=="fontPointSize":fmt.setFontPointSize(v)
-        ed.mergeCurrentCharFormat(fmt); ed.setFocus()
+        ed.mergeCurrentCharFormat(fmt); lists.tidy(ed.document(),ed.textCursor().block()); ed.setFocus()
 
     def direction(self,d):
-        if ed:=self.editor(): ed.apply_direction(d); ed.setFocus(); self.update_status()
+        if ed:=self.editor(): ed.apply_direction(d); lists.tidy(ed.document()); ed.setFocus(); self.update_status()
 
     def align(self,a):
         if ed:=self.editor(): ed.setAlignment(a|ALIGN.AlignAbsolute); ed.setFocus()
 
-    def list_format(self,style):
+    def list_kind(self,name):
         if ed:=self.editor():
-            fmt=QTextListFormat(); fmt.setStyle(style); ed.textCursor().createList(fmt); ed.setFocus()
+            lists.apply_kind(ed.textCursor(),name)
+            if name in lists.BULLET_KINDS+lists.NUMBER_KINDS:self.settings.setValue("bullet_kind" if name in lists.BULLET_KINDS else "number_kind",name)
+            ed.setFocus();self.sync_format()
+
+    def last_list_kind(self,setting,default,allowed):
+        name=self.settings.value(setting,default)
+        return name if name in allowed else default
+
+    def indent_step(self,step):
+        """Change list level, or the indent of ordinary paragraphs."""
+        if not (ed:=self.editor()):return
+        cursor=ed.textCursor()
+        with lists.edit(ed.document()):
+            lists.change_level(cursor,step)
+            for block in lists.selected_blocks(cursor):
+                if not block.textList():
+                    fmt=QTextBlockFormat();fmt.setIndent(max(0,min(8,block.blockFormat().indent()+step)));QTextCursor(block).mergeBlockFormat(fmt)
+        ed.setFocus()
+
+    def clear_list(self):
+        if ed:=self.editor():lists.clear(ed.textCursor());ed.setFocus();self.sync_format()
+
+    def list_start(self,value=None):
+        if not (ed:=self.editor()):return
+        block=ed.textCursor().block()
+        if not block.textList() or block.textList().format().style() in lists.BULLETS:
+            self.statusBar().showMessage("Place the cursor in a numbered list first.",4000);return
+        if value is None:
+            value,ok=QInputDialog.getInt(self,"Set numbering value","Start this item at",lists.item_number(block),1,9999)
+            if not ok:return
+        lists.set_start(ed.textCursor(),value);ed.setFocus()
+
+    def list_continue(self):
+        if not (ed:=self.editor()):return
+        block=ed.textCursor().block()
+        last=lists.previous_number(block) if block.textList() else None
+        if last is None:self.statusBar().showMessage("There is no earlier list of this kind to continue.",4000);return
+        lists.set_start(ed.textCursor(),last+1);ed.setFocus()
+
+    def toggle_check(self):
+        if ed:=self.editor():
+            if not lists.toggle_check(ed.textCursor()):self.statusBar().showMessage("Place the cursor in a checklist first.",4000)
+            ed.setFocus()
+
+    def fill_list_menu(self,menu,names):
+        for name in names:menu.addAction(lists.KINDS[name].label,lambda n=name:self.list_kind(n))
+        return menu
+
+    def list_menu(self,menu):
+        self.fill_list_menu(menu.addMenu("Bullets"),lists.BULLET_KINDS)
+        self.fill_list_menu(menu.addMenu("Numbering"),lists.NUMBER_KINDS)
+        self.fill_list_menu(menu.addMenu("Multilevel list"),lists.OUTLINE_KINDS)
+        menu.addSeparator()
+        menu.addAction("Increase list level",lambda:self.indent_step(1));menu.addAction("Decrease list level",lambda:self.indent_step(-1))
+        menu.addAction("Restart at 1",lambda:self.list_start(1));menu.addAction("Continue numbering",self.list_continue)
+        menu.addAction("Set numbering value…",lambda:self.list_start())
+        menu.addAction("Tick / untick checklist item",self.toggle_check)
+        menu.addSeparator();menu.addAction("Remove list",self.clear_list)
+        return menu
+
+    def urdu_tool(self,change,message):
+        if not self.transform_text(change):self.statusBar().showMessage(message,4000)
+
+    def stretch(self):
+        if not (ed:=self.editor()):return
+        cursor=ed.textCursor()
+        if cursor.hasSelection():cursor.setPosition(cursor.selectionStart()+1)
+        font=QFont(cursor.charFormat().font())
+        names=lists.families(cursor.charFormat())
+        font.setFamilies(lists.body_families(names,ed.document()))
+        plain,long=(QFontMetricsF(font).horizontalAdvance(t) for t in ("محبت",inpage.add_kashida("محبت",3)))
+        if long<=plain*1.02:
+            self.statusBar().showMessage(f"{font.families()[0]} has no kashida. Choose a Naskh font, such as Noto Naskh Arabic, to stretch words.",7000);return
+        self.urdu_tool(inpage.add_kashida,"Nothing to change here.")
+
+    def spacing_menu(self,menu):
+        for label,points in (("Tight",-3),("Normal",0),("Wide",4),("Wider",8),("Widest",14)):menu.addAction(label,lambda v=points:self.word_spacing(v))
+        return menu
+
+    def word_spacing(self,points):
+        if ed:=self.editor():
+            fmt=QTextCharFormat();fmt.setFontWordSpacing(points)
+            c=ed.textCursor()
+            if not c.hasSelection():c.select(QTextCursor.SelectionType.BlockUnderCursor)
+            c.mergeCharFormat(fmt);ed.setFocus()
+
+    def poetry(self,columns=False):
+        """Lay the selected lines out as verses."""
+        if not (ed:=self.editor()):return
+        cursor=ed.textCursor()
+        verses=inpage.couplets(cursor.selectedText())
+        if not verses:self.statusBar().showMessage("Select the lines of poetry first, one misra on each line.",5000);return
+        if any(b.textList() for b in lists.selected_blocks(cursor)):lists.clear(cursor)
+        text=ed.currentCharFormat()
+        with lists.edit(ed.document()):
+            centre=QTextBlockFormat();centre.setLayoutDirection(RTL);centre.setAlignment(ALIGN.AlignHCenter)
+            if columns:
+                cursor.removeSelectedText()
+                table=QTextTableFormat();table.setBorder(0);table.setCellPadding(4);table.setCellSpacing(0);table.setLayoutDirection(RTL)
+                percent=QTextLength(QTextLength.Type.PercentageLength,50);table.setColumnWidthConstraints([percent,percent]);table.setWidth(QTextLength(QTextLength.Type.PercentageLength,100))
+                made=cursor.insertTable(len(verses),2,table)
+                for row,verse in enumerate(verses):
+                    for column,line in enumerate(verse):
+                        cell=made.cellAt(row,column).firstCursorPosition();cell.setBlockFormat(centre);cell.insertText(line,text)
+            else:
+                cursor.removeSelectedText()
+                for i,(first,second) in enumerate(verses):
+                    fmt=QTextBlockFormat(centre);fmt.setBottomMargin(12)
+                    if i:cursor.insertBlock(fmt)
+                    else:cursor.setBlockFormat(fmt)
+                    cursor.insertText(first+("\u2028"+second if second else ""),text)
+        ed.setFocus()
+
+    def insert_mark(self,text):
+        if ed:=self.editor():ed.insertPlainText(text);ed.setFocus()
+
+    def set_typing_option(self,name,setting,on):
+        setattr(self,name,on);self.settings.setValue(setting,on)
+        for i in range(self.tabs.count()):setattr(self.tabs.widget(i).editor,name,on)
+        self.update_status()
+
+    def symbol_menu(self,menu,items):
+        font=QFont("Noto Naskh Arabic",15)
+        for value,label in items:
+            shown="\u25cc"+value if len(value)==1 and unicodedata.combining(value) else value
+            a=menu.addAction(f"{shown}    {label}",lambda v=value:self.insert_mark(v));a.setFont(font)
+        return menu
+
+    def urdu_menu(self,menu):
+        """InPage-style Urdu typesetting tools."""
+        self.symbol_menu(menu.addMenu("Aerab (vowel marks)"),inpage.AERAB)
+        self.symbol_menu(menu.addMenu("Islamic signs and Urdu punctuation"),inpage.SYMBOLS)
+        menu.addSeparator()
+        nothing="Nothing to change here."
+        kashida=menu.addMenu("Kashida (stretch words)")
+        kashida.addAction("Stretch",self.stretch);kashida.addAction("Remove",lambda:self.urdu_tool(inpage.remove_kashida,nothing))
+        self.spacing_menu(menu.addMenu("Word spacing"))
+        verse=menu.addMenu("Poetry")
+        verse.addAction("Centred couplets",lambda:self.poetry());verse.addAction("Misras side by side",lambda:self.poetry(True))
+        digits=menu.addMenu("Digits")
+        digits.addAction("Change to Urdu digits ۱۲۳",lambda:self.urdu_tool(inpage.urdu_digits,nothing));digits.addAction("Change to English digits 123",lambda:self.urdu_tool(inpage.english_digits,nothing))
+        self.urdu_digits_action=digits.addAction("Type Urdu digits");self.urdu_digits_action.setCheckable(True);self.urdu_digits_action.setChecked(self.urdu_digits)
+        self.urdu_digits_action.toggled.connect(lambda on:self.set_typing_option("urdu_digits","urdu_digits",on))
+        menu.addSeparator()
+        menu.addAction("Remove aerab",lambda:self.urdu_tool(inpage.remove_aerab,nothing))
+        menu.addAction("Clean up pasted Urdu",lambda:self.urdu_tool(inpage.clean_urdu,nothing))
+        return menu
 
     def line_spacing(self):
         if ed:=self.editor():
@@ -1436,6 +1820,9 @@ class MainWindow(QMainWindow):
         auto=QCheckBox("Save local recovery snapshots every 30 seconds");auto.setChecked(self.auto)
         l.addRow("Appearance",theme);l.addRow("Input method",mode);l.addRow("Default document font",font);l.addRow("Default font size",size);l.addRow("Recovery",auto)
         context=QCheckBox("Rank Roman Urdu using surrounding words (offline)");context.setChecked(self.context_enabled);l.addRow("Sentence context",context)
+        every=QCheckBox("Convert every word that has an Urdu reading");every.setToolTip("Off: only convert words from the reviewed dictionary and leave the rest for you to choose.");every.setChecked(self.convert_all);l.addRow("Roman Urdu typing",every)
+        digits=QCheckBox("Type Urdu digits ۱۲۳");digits.setChecked(self.urdu_digits);l.addRow("Digits",digits)
+        auto_list=QCheckBox('Start a list when I type "1. " or "* "');auto_list.setChecked(self.auto_lists);l.addRow("Lists",auto_list)
         reset_context=QPushButton("Clear learned context choices…")
         def clear_context():
             if QMessageBox.question(d,"Clear learned context","Remove locally learned context choices? Your personal Roman dictionary and documents will remain unchanged.")==QMessageBox.StandardButton.Yes:
@@ -1464,6 +1851,8 @@ class MainWindow(QMainWindow):
             for k,v in [("theme",self.theme),("font",self.font_name),("font_size",self.font_size),("autosave",self.auto)]:self.settings.setValue(k,v)
             self.context_enabled=context.isChecked();self.settings.setValue("roman_context_enabled",self.context_enabled)
             for i in range(self.tabs.count()):self.tabs.widget(i).editor.context_enabled=self.context_enabled
+            self.set_typing_option("convert_all","roman_convert_all",every.isChecked());self.set_typing_option("auto_lists","auto_lists",auto_list.isChecked())
+            self.urdu_digits_action.setChecked(digits.isChecked())
             self.mode_combo.setCurrentText(mode.currentText());self.set_proofing(proof.isChecked());self.set_autocorrect(auto_correct.isChecked());self.apply_theme();self.update_status()
         else:self.set_theme(original_theme,persist=False)
     

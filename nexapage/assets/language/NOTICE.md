@@ -94,3 +94,14 @@ run on the user's device.
   and https://creativecommons.org/licenses/by/2.0/fr/ .
   No Tatoeba sentences are distributed with NexaPage or used in training.
   See docs/CONTEXT_EVALUATION.md for the evaluation protocol and results.
+
+## Roman Urdu letter statistics (0.3.0)
+
+- `translit.tsv.gz` holds aggregate counts of how each Urdu letter is written in
+  Roman, learned by `scripts/train_translit.py` from the Aksharantar/Dakshina
+  subsets and the curated vocabulary described above. It contains no words.
+- As a derivative of the Dakshina subset it is distributed under CC BY-SA 4.0:
+  https://creativecommons.org/licenses/by-sa/4.0/
+- The websites write-urdu.com, urduwriting.com and rekhta.org were consulted as
+  references for features and spelling conventions only. No code, data or
+  service of theirs is included or contacted.

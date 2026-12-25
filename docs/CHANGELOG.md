@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.1 — Format Painter (test build)
+
+- Format Painter on the Home tab copies font, size, colours, bold, italic and underline to the next text you select or click. Click a paragraph without selecting, or select all of it, to copy its alignment, spacing, heading and list style too. Double-click the button to paint several places; Esc stops.
+- Copy and paste formatting with Ctrl/Command+Shift+C and Ctrl/Command+Shift+V, also between open documents.
+
+## 0.3.0 — Whole-sentence Roman Urdu, Word-style lists and Urdu typesetting tools (test build)
+
+- Convert every Roman word that has a good Urdu reading as you type, not only the reviewed vocabulary. A new offline statistical reader learns how Urdu letters are written in Roman from the bundled lexicons and ranks real Urdu words with word frequency and sentence context. Settings can return to reviewed words only.
+- Press Backspace straight after a conversion to bring the typed word back; the next Space then leaves it in English letters. Words in capitals, links and words without an Urdu reading are never changed.
+- Read set phrases and izafat together: assalam o alaikum, barah karam, wazir e azam, tareekh-e-pakistan, dil-o-jaan. Selected text may also use Rekhta's transliteration signs (ñ, KH, .D).
+- Review → Convert whole document to Urdu; conversions keep bold, colours, lists and tables.
+- Word-style lists: bullets, circles, squares, checklists, six numbering styles including Urdu numbers (۱۔) and Urdu letters (ا۔), and multilevel numbering. Tab and Shift+Tab change level, Enter on an empty item ends the list, "1. " or "* " starts one, and numbering can restart, continue or start at any value.
+- New Urdu tab: aerab, Islamic signs, kashida for Naskh fonts, word spacing, two poetry layouts, Urdu/English digits, and clean-up of pasted Urdu.
+- Shift+Enter starts a new line inside a paragraph or list item.
+- Fix list styles and starting numbers being lost when a document was saved and reopened.
+
 ## 0.2.5 — Expanded offline Roman Urdu vocabulary and contextual ranking (test build)
 
 - Preview text colour and highlighting directly on selected text while hovering over palette swatches or adjusting custom colours; commit only the chosen colour. The applied colour remains visible without losing the selection, and Cancel leaves formatting and undo history untouched.
