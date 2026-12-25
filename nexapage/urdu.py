@@ -16,6 +16,7 @@ import unicodedata
 
 from .keyboard import ROMAN
 from .context_model import ContextModel
+from .translit import Transliterator
 
 ASSETS = Path(__file__).parent / "assets" / "language"
 LETTERS = r"\u0621-\u063a\u0641-\u064a\u066e-\u066f\u0671-\u06d3\u06d5\u06ee-\u06ef\u06fa-\u06fc"
@@ -249,6 +250,19 @@ EXTRA = {
     "sunnat":"سنت", "hadees":"حدیث", "hadith":"حدیث", "ahadees":"احادیث",
     "fiqh":"فقہ", "aqeeda":"عقیدہ", "aqeedah":"عقیدہ", "iman":"ایمان",
     "imaan":"ایمان", "rehmat":"رحمت", "rahmat":"رحمت", "barkat":"برکت",
+    # Everyday words whose spelling alone suggests a different Urdu word.
+    "ammi":"امی", "sabaq":"سبق", "iqbal":"اقبال", "khet":"کھیت", "kheton":"کھیتوں",
+    "shair":"شاعر", "shayar":"شاعر", "shaair":"شاعر", "station":"اسٹیشن",
+    "hathi":"ہاتھی", "haathi":"ہاتھی", "chirya":"چڑیا", "chiriya":"چڑیا", "peer":"پیر",
+    "juma":"جمعہ", "jumma":"جمعہ", "itwar":"اتوار", "patla":"پتلا", "patli":"پتلی",
+    "karwa":"کڑوا", "karwi":"کڑوی", "jhooth":"جھوٹ", "jhoota":"جھوٹا", "kaan":"کان",
+    "muh":"منہ", "moonh":"منہ", "ghazal":"غزل", "ghazlen":"غزلیں", "gana":"گانا", "gaana":"گانا",
+    "rupees":"روپے", "rupay":"روپے", "dar":"ڈر", "darr":"ڈر", "sabr":"صبر",
+    "urna":"اڑنا", "urr":"اڑ", "bhagna":"بھاگنا", "pheinkna":"پھینکنا", "piya":"پیا",
+    "website":"ویب سائٹ", "email":"ای میل", "faisalabad":"فیصل آباد", "sindh":"سندھ",
+    "dehli":"دہلی", "delhi":"دہلی", "faiz":"فیض", "tohfa":"تحفہ", "tuhfa":"تحفہ", "tohfay":"تحفے",
+    "amma":"اماں", "ammaan":"اماں", "azam":"اعظم", "khitab":"خطاب", "khitaab":"خطاب",
+    "khareeda":"خریدا", "khareedi":"خریدی", "khareeday":"خریدے", "o":"و",
     "barakat":"برکت", "niyaz":"نیاز", "neeyat":"نیت", "niyat":"نیت",
     "sawab":"ثواب", "savaab":"ثواب", "gunah":"گناہ", "gunaah":"گناہ",
     "tauba":"توبہ", "toba":"توبہ", "tawba":"توبہ", "astaghfirullah":"استغفر اللہ",
@@ -428,6 +442,10 @@ class RomanResult:
     choices: tuple[str,...]
     automatic: bool
     source: str
+    # True when the first choice is a real Urdu word that fits the spelling
+    # well enough for "convert every word" typing.
+    confident: bool = False
+    scores: tuple[float,...] = ()
 
 def ending_variants(key: str, value: str):
     """Alternate renderings of the *same* Urdu suffix, not a global y/i swap."""
@@ -513,6 +531,9 @@ AMBIGUOUS_ROMAN = {
     "haal": ("حال", "ہال"),
     "per": ("پر", "پیر", "پڑ"),
     "aman": ("امن", "امان"),
+    "baray": ("بڑے", "بارے"),
+    "daal": ("دال", "ڈال"),
+    "bahar": ("باہر", "بہار"),
 }
 # These extremely common grammatical forms retain the trusted default
 # automatically, but permit a contextual alternative for conjunctions.
@@ -538,6 +559,48 @@ def starter_lookup(word, custom=None):
         return RomanResult(generated[key][:6], False, "Inflection variants")
     return RomanResult((), False, "Dictionary loading")
 
+
+# Set phrases that read differently from their separate words:
+# (Urdu already written, Roman word now typed) -> whole phrase.
+_SALAM=("alaikum","alaykum","alikum","alaikom","aleikum","alaykom")
+PHRASES={
+    **{(before,word):"السلام علیکم" for before in ("السلام وہ","السلام و","السلام") for word in _SALAM},
+    **{("وعلیکم",word):"وعلیکم السلام" for word in ("assalam","asalam","salam","salaam","assalaam")},
+    **{("کتب",word):"کتب خانہ" for word in ("khana","khaana")},
+    **{(before,word):"براہ کرم" for before in ("بارہ","برا","براہ") for word in ("karam","karm")},
+    **{(before,word):"براہ مہربانی" for before in ("بارہ","برا","براہ") for word in ("meharbani","mehrbani","mehrabani")},
+}
+
+def phrase_reading(word,before):
+    """Return (Urdu text to replace just before the word, phrase) or None."""
+    key=normalise_roman(word)
+    if key=="e":
+        # A lone "e" after a noun is an izafat: "wazir e azam".
+        noun=re.search(r"("+URDU_TOKEN.pattern+r") $",before)
+        return (noun.group(),add_izafat(noun.group(1))) if noun else None
+    for (lead,roman),value in PHRASES.items():
+        if key==roman and re.search(r"(?:^|[^"+LETTERS+MARKS+r"])"+lead+r" $",before):
+            return lead+" ",value
+    return None
+
+IZAFAT=re.compile(r"(?<![A-Za-z0-9@./-])([A-Za-z]+)-(e|i|o)-([A-Za-z]+)(?![A-Za-z0-9@/-])")
+
+def add_izafat(word):
+    """Join a noun to the next one (تاریخِ پاکستان), by its last letter."""
+    if word.endswith("ہ") and not word.endswith("اہ"):return word[:-1]+"ۂ"
+    if word.endswith(("ا","و")):return word+"ئے"
+    return word+"\u0650"
+
+_REKHTA=re.compile(r"ñ|\.[DT]|KH[a-z]|[a-z]KH|\b[DTG][a-z]*[a-z]\.[a-z]")
+def plain_roman(text):
+    """Turn Rekhta's scholarly spelling into the everyday Roman spelling.
+
+    Only text that carries its distinctive signs (ñ, .D, KH) is touched.
+    """
+    if not _REKHTA.search(text):return text
+    text=re.sub(r"\.D(h?)",r"r\1",text)
+    text=text.replace("ñ","n").replace("KH","kh")
+    return re.sub(r"(?<=[a-z])\.(?=[a-z])","",text)
 
 # Preserve sentence and script boundaries. Neighbouring Roman words are only
 # used as context if the trusted starter/personal dictionary can read them.
@@ -651,6 +714,12 @@ def ending_compatible(key: str, word: str) -> bool:
     return True
 
 
+# Tuned on scripts/evaluate_sentences.py's development sentences only.
+PRIOR_WEIGHT=0.8
+ATTESTED_BONUS=3.0
+CONTEXT_WEIGHT=0.6
+WORST_PER_LETTER=3.0
+
 @dataclass(frozen=True)
 class Issue:
     start: int
@@ -688,6 +757,7 @@ class UrduLanguage:
             self.words.update(normalise_urdu(w) for w in URDU_TOKEN.findall(v))
         self.expanded,self.expanded_pair_count=self.load_expanded(directory)
         self.context_model=ContextModel(directory/"context")
+        self.reader=self.make_reader(directory)
         self.expanded_aliases=defaultdict(list)
         for key in self.expanded:
             if len(key)>=3:
@@ -713,6 +783,50 @@ class UrduLanguage:
         # work for extraordinarily ambiguous short skeletons.
         for entries in self.index.values():
             entries.sort(key=lambda x:(-self.freq.get(x[0],0),x[0]))
+
+    def make_reader(self,directory):
+        """Statistical reader over every bundled Urdu word, commonest first."""
+        # Corpus sizes put the two frequency lists on one scale; a small floor
+        # keeps rare dictionary words reachable, attested ones ahead.
+        listed=sum(self.freq.values()) or 1
+        tokens=self.context_model.metadata.get("training_tokens") or 1
+        unigram=self.context_model.unigram
+        attested={normalise_urdu(w) for values in self.expanded.values() for w in values}
+        # A word cannot start with a bare hamza seat; skip such list errors.
+        vocabulary={w for w in self.words|set(self.freq)|set(unigram)|attested
+                    if URDU_TOKEN.fullmatch(w) and w[0] not in "ئءؤںھےۓ" and w not in CORRECTIONS}
+        return Transliterator(directory/"translit.tsv.gz",
+            {w:PRIOR_WEIGHT*math.log(unigram.get(w,0)/tokens/2+self.freq.get(w,0)/listed/2+
+                                     (4e-7 if w in self.words else 2e-7)) for w in vocabulary})
+
+    def read(self,key,result):
+        """Re-rank a list of guesses with the statistical reader."""
+        scored={}
+        for value,word in self.reader.words(key):scored[word]=value
+        exact=[normalise_urdu(w) for w in self.expanded.get(key,())]
+        for word in exact:
+            if word in self.reader.prior and word not in scored:
+                scored[word]=self.reader.score(key,word)+self.reader.prior[word]
+        for word in exact:
+            if word in scored:scored[word]+=ATTESTED_BONUS
+        if not scored:
+            guess=self.reader.spell(key)
+            return RomanResult(tuple(dict.fromkeys([*result.choices,*([guess] if guess else [])]))[:6],False,result.source or "Phonetic guess")
+        ranked=sorted(scored.items(),key=lambda x:(-x[1],x[0]))
+        best=ranked[0][1]
+        good=[(w,v) for w,v in ranked if v>=best-9][:6]
+        confident=best>=-WORST_PER_LETTER*len(key)-4
+        if not confident:
+            # A loose match is probably a name or a foreign word.
+            guess=self.reader.spell(key)
+            words=dict.fromkeys([*([guess] if guess else []),*result.choices[:3],*(w for w,_ in good)])
+            return RomanResult(tuple(words)[:6],False,"Phonetic guess" if not result.choices else result.source)
+        # Keep reviewed typo repairs visible after the best readings.
+        words=dict.fromkeys([*(w for w,_ in good[:4]),*result.choices[:2],*(w for w,_ in good)])
+        choices=tuple(words)[:6]
+        floor=good[-1][1]-1
+        return RomanResult(choices,False,result.source if result.source.startswith("Expanded") else "Statistical match",
+                           True,tuple(scored.get(w,floor) for w in choices))
 
     @staticmethod
     def vowel_shape(key):
@@ -767,6 +881,12 @@ class UrduLanguage:
 
     @lru_cache(maxsize=4096)
     def _lookup(self, key: str) -> RomanResult:
+        result=self._listed(key)
+        if (result.automatic or key in AMBIGUOUS_ROMAN or key in self.inflections
+                or not re.fullmatch("[a-z']{2,32}",key)):return result
+        return self.read(key.replace("'",""),result)
+
+    def _listed(self, key: str) -> RomanResult:
         if key in AMBIGUOUS_ROMAN:
             return RomanResult(AMBIGUOUS_ROMAN[key],False,"Spelling variants")
         explicit=self.roman.get(key)
@@ -832,9 +952,35 @@ class UrduLanguage:
         return result
 
     def lookup_contextual(self,word,custom=None,before="",after="",preferences=None):
-        return contextual_result(word,self.lookup(word,custom),
-                                 context_words(before,custom),context_words(after,custom,left=False),
-                                 self.context_model,self.known,preferences)
+        left=context_words(before,custom);right=context_words(after,custom,left=False)
+        result=self.lookup(word,custom)
+        if result.scores and not result.automatic:
+            return self.weigh_context(result,left,right)
+        return contextual_result(word,result,left,right,self.context_model,self.known,preferences)
+
+    def weigh_context(self,result,left,right):
+        """Combine spelling evidence with the neighbouring Urdu words."""
+        model=self.context_model
+        def fit(word):
+            total=0.0
+            if left:
+                total+=math.log1p(model.bigram.get((left[-1],word),0))
+                if len(left)>1:total+=math.log1p(model.trigram.get((*left,word),0))
+            if right:total+=math.log1p(model.bigram.get((word,right[0]),0))
+            return total
+        fits={w:fit(w) for w in result.choices}
+        if not any(fits.values()):return result
+        ranked=sorted(zip(result.choices,result.scores),key=lambda x:-(x[1]+CONTEXT_WEIGHT*fits[x[0]]))
+        choices=tuple(w for w,_ in ranked)
+        source=result.source if choices[0]==result.choices[0] else "Context suggestion"
+        return RomanResult(choices,False,source,True,tuple(v for _,v in ranked))
+
+    def commits(self,word,result,full):
+        """Should this reading replace the word without asking?"""
+        if not result.choices:return False
+        if result.automatic:return True
+        if not full or (len(word)>1 and word.isupper()):return False
+        return result.confident or normalise_roman(word) in CONTEXT_SENSITIVE or result.source=="Inflection variants"
 
     @staticmethod
     def approximate(key):
@@ -853,9 +999,16 @@ class UrduLanguage:
             i+=1
         return "".join(output)
 
-    def convert_text(self, text: str, custom=None,*,context=True,preferences=None) -> str:
+    def convert_text(self, text: str, custom=None,*,context=True,preferences=None,full=False) -> str:
         # Decode the selected text left-to-right, with trusted Roman/Urdu
         # lookahead. Preserve uncertain tokens, spacing, identifiers and URLs.
+        if full:
+            text=plain_roman(text)
+            def joined(m):
+                first,second=(self.convert_text(m.group(i),custom,full=True) for i in (1,3))
+                if first.isascii() or second.isascii():return m.group()
+                return first+" و "+second if m.group(2)=="o" else add_izafat(first)+" "+second
+            text=IZAFAT.sub(joined,text)
         parts=[];tail="";pos=0
         def append(value):
             nonlocal tail
@@ -867,7 +1020,12 @@ class UrduLanguage:
                        (m.end()<len(text) and text[m.end()].isalnum()) or
                        "://" in area or "@" in area)
             result=None if protected else (self.lookup_contextual(m.group(),custom,tail,text[m.end():m.end()+500],preferences) if context else self.lookup(m.group(),custom))
-            append(result.choices[0] if result and result.automatic and result.choices else m.group())
+            phrase=None if protected or (custom and normalise_roman(m.group()) in custom) else phrase_reading(m.group(),tail)
+            if phrase:
+                lead,value=phrase
+                whole="".join(parts);parts[:]=[whole[:-len(lead)]];tail=tail[:-len(lead)]
+                append(value)
+            else:append(result.choices[0] if result and self.commits(m.group(),result,full) else m.group())
             pos=m.end()
         append(text[pos:])
         return "".join(parts)

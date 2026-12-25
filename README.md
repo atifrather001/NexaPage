@@ -6,7 +6,7 @@
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
 
-NexaPage 0.2.5 is the Urdu language and publishing workspace development preview.
+NexaPage 0.3.0 is the Urdu language and publishing workspace development preview.
 
 ![NexaPage live Urdu transliteration and proofreading](docs/screenshots/urdu-proofing-v0.2.1.png)
 
@@ -101,7 +101,7 @@ or click an existing Roman word to reopen its suggestions and replace it in plac
 Use the live candidate buttons (or Tab to explicitly choose the first suggestion,
 Command+1–4 on macOS / Ctrl+1–4 on Windows to choose any numbered suggestion)
 to accept alternative or approximate spellings, which NexaPage remembers locally.
-**Keep English** leaves the current word as Latin text. Uncertain words remain as typed until a suggestion is selected. Select existing Roman text and choose Review → Convert
+**Keep English** leaves the current word as Latin text, and Backspace straight after a conversion brings the typed word back. Words without a good Urdu reading stay as typed. To convert only reviewed vocabulary, turn off **Convert every word that has an Urdu reading** in Settings. Select existing Roman text and choose Review → Convert
 selection to convert confident words in the selection (plain text replacement).
 Use **Urdu phonetic** for direct character-by-character keyboard mapping, or
 **System / English** for the operating system's input method. Choose Keyboard to
@@ -130,6 +130,15 @@ It is off by default. The proofing engine is paused in Arabic input mode.
 The native spelling dictionary, frequency list, and Nexanasikh vocabulary are
 separate licensed data resources documented in
 [nexapage/assets/language/NOTICE.md](nexapage/assets/language/NOTICE.md).
+
+## Lists and Urdu typesetting (0.3.0)
+
+Home → Lists has bullets, checklists, numbering and multilevel lists, including
+Urdu numbers (۱۔) and letters (ا۔). Tab and Shift+Tab change an item's level,
+Enter on an empty item leaves the list, and typing `1. ` or `* ` starts one.
+The Urdu tab adds aerab, Islamic signs, kashida, word spacing, poetry layouts,
+digit conversion and clean-up of pasted text. Kashida needs a font that supports
+it, such as Noto Naskh Arabic; Noto Nastaliq Urdu does not stretch.
 
 ## Expanded offline Roman Urdu lexicon and context ranking (0.2.5)
 
@@ -185,7 +194,7 @@ development builds.
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
 workflow run creates both a Windows x64 Setup.exe and portable ZIP in Actions artifacts. Tags
-matching `v0.2.5` (the application version) create a draft prerelease containing
+matching `v0.3.0` (the application version) create a draft prerelease containing
 the tested installer and ZIP with SHA-256 checksums. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
@@ -202,7 +211,7 @@ bash scripts/build_macos.sh
 This installs pinned build dependencies in an isolated virtual environment,
 runs tests, builds a native arm64 application with PyInstaller, smoke-tests
 the packaged executable, and creates a drag-to-Applications DMG. The output is
-`dist/NexaPage-0.2.5-macOS-arm64.dmg`. It is a local development build,
+`dist/NexaPage-0.3.0-macOS-arm64.dmg`. It is a local development build,
 not a Developer ID-signed or notarized production release. macOS Gatekeeper
 may block its first launch. Obtain the installer from the official release and
 verify its SHA-256 checksum. See [Apple’s guidance for safely opening apps](https://support.apple.com/en-us/102445).
@@ -254,6 +263,9 @@ UTF-16-safe proofreading, correction/undo, personal dictionary and input-mode mi
 - `nexapage/workspace.py`: page-scaled editor surface and rulers
 - `nexapage/document.py`: bounded versioned .nxp format; atomic writes; HTML sanitization
 - `nexapage/keyboard.py`: offline direct-key input mappings and starter lexicon
+- `nexapage/translit.py`: offline statistical Roman Urdu reader
+- `nexapage/lists.py`: list styles, levels and numbering
+- `nexapage/inpage.py`: Urdu typesetting text tools
 - `nexapage/urdu.py`: ranked local Roman Urdu input and spelling checks
 - `nexapage/context_model.py`: bundled statistical phrase ranking
 - `nexapage/ui.py`: original ribbon icons and paper preview
