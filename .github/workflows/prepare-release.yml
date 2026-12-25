@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Promote a verified Windows build to a draft prerelease
+      - name: Promote a verified Windows build to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -42,5 +42,5 @@ jobs:
           test -s "release/$package"
           (cd release && sha256sum "$package" > SHA256SUMS.txt)
           gh release create "v$version" "release/$package" release/SHA256SUMS.txt \
-            --target "$sha" --draft --prerelease --title "NexaPage $version" \
+            --target "$sha" --draft --title "NexaPage $version" \
             --notes "Development preview. Windows x64 portable ZIP from successful Actions run $RUN_ID. Unsigned; review licenses and manually validate on Windows before publishing. Attach the separately built Mac Studio arm64 DMG."

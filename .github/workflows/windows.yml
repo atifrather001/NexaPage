@@ -49,12 +49,12 @@ jobs:
         with:
           name: NexaPage-Windows-x64
           path: release
-      - name: Verify tag and draft prerelease
+      - name: Verify tag and draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python3 -c 'from nexapage import __version__; print(__version__)')
           test "${GITHUB_REF_NAME}" = "v${VERSION}"
           (cd release && sha256sum *.zip *-Setup.exe > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --draft --prerelease \
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --draft \
             --title "NexaPage $VERSION" --notes "Development preview. Windows x64 setup and portable packages. Review licenses and test on Windows before publishing; attach separately built Mac Studio arm64 DMG."

@@ -2,7 +2,7 @@
 
 NexaPage source is MIT. The dependencies and fonts are not relicensed by MIT.
 The automatic Windows workflow builds an artifact on every main push, and
-creates a **draft** pre-release for matching version tags. Publishing is
+creates a **draft** release for matching version tags. Publishing is
 deliberately separate from creating a build.
 
 Before making any public binary release:
@@ -25,6 +25,9 @@ Before making any public binary release:
   commit credentials or notarization tokens to a public repository.
 - Publish the draft only after testing both platforms and license review; add
   SHA-256 checksums.
+- Check for Updates in the app reads the latest published release. It ignores
+  drafts and anything marked as a pre-release, so publish with both the DMG and
+  Setup.exe attached under their usual names, not marked as a pre-release.
 - A public GitHub repository must never run untrusted pull-request code on the
   owner’s Mac Studio. Use local manual builds, not an unrestricted public
   self-hosted runner.
