@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — Format Painter (test build)
+
+- Format Painter on the Home tab copies font, size, colours, bold, italic and underline to the next text you select or click. Click a paragraph without selecting, or select all of it, to copy its alignment, spacing, heading and list style too. Double-click the button to paint several places; Esc stops.
+- Copy and paste formatting with Ctrl/Command+Shift+C and Ctrl/Command+Shift+V, also between open documents.
+
 ## 0.3.0 — Whole-sentence Roman Urdu, Word-style lists and Urdu typesetting tools (test build)
 
 - Convert every Roman word that has a good Urdu reading as you type, not only the reviewed vocabulary. A new offline statistical reader learns how Urdu letters are written in Roman from the bundled lexicons and ranks real Urdu words with word frequency and sentence context. Settings can return to reviewed words only.

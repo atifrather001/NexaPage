@@ -19,7 +19,7 @@ from .keyboard import PHONETIC, ARABIC, key_for
 from .workspace import PageCanvas
 from .document import PAPER_MM
 from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECTIONS, starter_lookup, CONTEXT_SENSITIVE, contextual_starter_lookup, context_words, contextual_preference_key, phrase_reading, IZAFAT
-from . import inpage, lists
+from . import inpage, lists, painter
 from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail, colour_icon
 from .themes import THEMES, get_theme
 from concurrent.futures import ThreadPoolExecutor
@@ -89,7 +89,23 @@ def theme_styles(name="Midnight Sapphire"):
     """
 
 
+class PainterButton(QToolButton):
+    """One click paints once; a double click keeps painting."""
+    started=Signal(bool)
+    def __init__(self):
+        super().__init__();self._double=False
+        self.clicked.connect(self.click_done)
+    def click_done(self):
+        if self._double:self._double=False
+        else:self.started.emit(False)
+    def mouseDoubleClickEvent(self,event):
+        self._double=True
+        super().mouseDoubleClickEvent(event)
+        self.started.emit(True)
+
 class Editor(QTextEdit):
+    clicked_to_paint=Signal()
+    cancel_paint=Signal()
     preferences_changed=Signal()
     proof_refresh=Signal()
     def __init__(self, mode, font_name, size, direction):
@@ -112,6 +128,7 @@ class Editor(QTextEdit):
         self.urdu_digits=False
         self._last_conversion=None
         self._kept_roman=None
+        self.painting=False
         self.spell_issues=[]
         self._proof_marks=[]
         self._colour_preview=None
@@ -371,6 +388,14 @@ class Editor(QTextEdit):
         c.endEditBlock()
         self._last_conversion=(typed,self.textCursor().position(),self.document().revision()) if converted and char!="\n" else None
 
+    def set_painting(self,on):
+        self.painting=on
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.IBeamCursor)
+
+    def mouseReleaseEvent(self,event):
+        super().mouseReleaseEvent(event)
+        if self.painting and event.button()==Qt.MouseButton.LeftButton:self.clicked_to_paint.emit()
+
     def restore_roman(self):
         """Backspace straight after a conversion brings the typed word back."""
         last,self._last_conversion=self._last_conversion,None
@@ -430,6 +455,7 @@ class Editor(QTextEdit):
         elif self.textCursor().block().textList():lists.tidy(self.document(),self.textCursor().block())
 
     def handle_key(self,event):
+        if self.painting and event.key()==Qt.Key.Key_Escape:self.cancel_paint.emit();return
         modifiers=event.modifiers()
         # Ctrl+1–4 (Command+1–4 on macOS) selects a visible Roman candidate.
         # Leave the usual shortcut handling alone when no candidate is active.
@@ -556,6 +582,7 @@ class MainWindow(QMainWindow):
         self.convert_all=self.settings.value("roman_convert_all",True,type=bool)
         self.auto_lists=self.settings.value("auto_lists",True,type=bool)
         self.urdu_digits=self.settings.value("urdu_digits",False,type=bool)
+        self.copied_look=None;self.painter_sticky=False
         self.engine=None
         self._engine_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="urdu-language")
         self._engine_future=self._engine_pool.submit(language)
@@ -571,7 +598,7 @@ class MainWindow(QMainWindow):
         self.recovery=self.data_dir/"recovery"
         self.recovery.mkdir(parents=True,exist_ok=True)
         self.resize(1440,940)
-        self.setMinimumSize(1150,620)
+        self.setMinimumSize(1200,620)
         self.setWindowIcon(QIcon(str(ASSETS/"icon.png")))
         self.setWindowTitle(PRODUCT)
         self.tabs=QTabWidget()
@@ -657,6 +684,9 @@ class MainWindow(QMainWindow):
         self.action(formatting,"Bold",lambda:self.char_format(bold=not self.editor().fontWeight()>=QFont.Weight.Bold) if self.editor() else None)
         self.action(formatting,"Italic",lambda:self.char_format(italic=not self.editor().fontItalic()) if self.editor() else None)
         self.action(formatting,"Underline",lambda:self.char_format(underline=not self.editor().fontUnderline()) if self.editor() else None)
+        self.action(formatting,"Format Painter",lambda:self.start_painter())
+        self.action(formatting,"Copy formatting",self.copy_format,"Ctrl+Shift+C")
+        self.action(formatting,"Paste formatting",self.paste_format,"Ctrl+Shift+V")
         self.action(formatting,"Text colour…",self.text_color)
         self.action(formatting,"Highlight…",lambda:self.text_color(True))
         for name,a in [("Align right",ALIGN.AlignRight),("Align left",ALIGN.AlignLeft),("Center",ALIGN.AlignHCenter),("Justify",ALIGN.AlignJustify)]:self.action(formatting,name,lambda checked=False,v=a:self.align(v))
@@ -721,6 +751,10 @@ class MainWindow(QMainWindow):
         self.font_box.currentFontChanged.connect(lambda f:self.char_format(fontFamilies=[f.family()]));font.addWidget(self.font_box)
         self.size_box=QSpinBox();self.size_box.setRange(6,144);self.size_box.setValue(self.font_size);self.size_box.setSuffix(" pt");self.size_box.setFixedWidth(72)
         self.size_box.valueChanged.connect(lambda v:self.char_format(fontPointSize=v));font.addWidget(self.size_box)
+        self.painter_button=PainterButton();self.painter_button.setText("Format Painter");self.painter_button.setCheckable(True);self.painter_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.painter_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon);self.painter_button.setToolTip("Copy formatting to other text. Click to paint once, double-click to paint several places, Esc to stop.")
+        self.painter_button.setIcon(ribbon_icon("Format Painter",get_theme(self.theme).accent));self.painter_button.setIconSize(QSize(18,18));self.ribbon_icons.append((self.painter_button,"Format Painter"))
+        self.painter_button.started.connect(self.start_painter);font.addWidget(self.painter_button)
         self.format_actions={}
         for label,tip,value in [("B","Bold","bold"),("I","Italic","italic"),("U","Underline","underline")]:
             a=QAction(label,self);a.setCheckable(True);a.setToolTip(tip)
@@ -950,6 +984,39 @@ class MainWindow(QMainWindow):
         convert=lambda text:self.engine.convert_text(text,self.lexicon,context=self.context_enabled,preferences=self.context_preferences,full=True)
         changed=self.transform_text(convert,whole=True)
         self.statusBar().showMessage("Converted. Undo brings the Roman text back." if changed else "No Roman Urdu words found.",5000)
+
+    def start_painter(self,sticky=False):
+        """Pick up the look at the cursor, then paint it where the user clicks."""
+        if not (ed:=self.editor()):return self.stop_painter()
+        if self.painter_active() and not sticky:return self.stop_painter()
+        # The first half of a double click has already copied the look.
+        if not self.painter_active():self.copy_format()
+        self.painter_sticky=sticky
+        self.show_painter(True)
+        self.statusBar().showMessage("Select text to paint it. "+("Press Esc when you are done." if sticky else "Double-click the brush to paint several places."),7000)
+        ed.setFocus()
+
+    def painter_active(self):
+        ed=self.editor();return bool(ed and ed.painting)
+
+    def show_painter(self,on):
+        self.painter_button.setChecked(on)
+        for i in range(self.tabs.count()):self.tabs.widget(i).editor.set_painting(on)
+
+    def stop_painter(self):
+        self.painter_sticky=False;self.show_painter(False);self.statusBar().clearMessage()
+
+    def copy_format(self):
+        if ed:=self.editor():self.copied_look=painter.copy_look(ed.textCursor())
+
+    def paste_format(self):
+        ed=self.editor()
+        if not ed or not self.copied_look:self.statusBar().showMessage("Copy formatting first.",4000);return
+        painter.paint(ed.textCursor(),self.copied_look);ed.setFocus();self.sync_format();self.update_status()
+
+    def paint_format(self):
+        self.paste_format()
+        if not self.painter_sticky:self.stop_painter()
 
     def transform_text(self,change,whole=False):
         """Rewrite text piece by piece so that its formatting is kept."""
@@ -1198,6 +1265,8 @@ class MainWindow(QMainWindow):
         ed.convert_all=self.convert_all;ed.auto_lists=self.auto_lists;ed.urdu_digits=self.urdu_digits
         ed.preferences_changed.connect(self.save_language_preferences)
         ed.proof_refresh.connect(self.refresh_proofing)
+        ed.clicked_to_paint.connect(self.paint_format);ed.cancel_paint.connect(self.stop_painter)
+        ed.set_painting(self.painter_button.isChecked())
         if page: ed.page=page
         if html is not None:
             ed.setHtml(html);lists.tidy(ed.document())

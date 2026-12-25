@@ -6,7 +6,7 @@
 desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
 Urdu publishers—not an InPage clone.
 
-NexaPage 0.3.0 is the Urdu language and publishing workspace development preview.
+NexaPage 0.3.1 is the Urdu language and publishing workspace development preview.
 
 ![NexaPage live Urdu transliteration and proofreading](docs/screenshots/urdu-proofing-v0.2.1.png)
 
@@ -194,7 +194,7 @@ development builds.
 
 The source includes `.github/workflows/windows.yml`. A push to main or a manual
 workflow run creates both a Windows x64 Setup.exe and portable ZIP in Actions artifacts. Tags
-matching `v0.3.0` (the application version) create a draft prerelease containing
+matching `v0.3.1` (the application version) create a draft prerelease containing
 the tested installer and ZIP with SHA-256 checksums. Do not publish a draft before completing
 [release checks](docs/RELEASE_CHECKLIST.md).
 
@@ -211,7 +211,7 @@ bash scripts/build_macos.sh
 This installs pinned build dependencies in an isolated virtual environment,
 runs tests, builds a native arm64 application with PyInstaller, smoke-tests
 the packaged executable, and creates a drag-to-Applications DMG. The output is
-`dist/NexaPage-0.3.0-macOS-arm64.dmg`. It is a local development build,
+`dist/NexaPage-0.3.1-macOS-arm64.dmg`. It is a local development build,
 not a Developer ID-signed or notarized production release. macOS Gatekeeper
 may block its first launch. Obtain the installer from the official release and
 verify its SHA-256 checksum. See [Apple’s guidance for safely opening apps](https://support.apple.com/en-us/102445).
