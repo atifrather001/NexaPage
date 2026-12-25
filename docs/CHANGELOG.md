@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 — Check for Updates (test build)
+
+- Check for Updates in the NexaPage menu (Help on Windows) and in About. One click looks up the newest release, downloads the installer for your computer, checks that the file is intact and opens it. You finish the install: on a Mac, drag NexaPage into Applications; on Windows, follow the installer. NexaPage contacts GitHub only when you click, and asks about unsaved documents before it quits.
+- Version 0.3.1 and older don't have this button, so update those by hand once.
+
 ## 0.3.1 — Format Painter (test build)
 
 - Format Painter on the Home tab copies font, size, colours, bold, italic and underline to the next text you select or click. Click a paragraph without selecting, or select all of it, to copy its alignment, spacing, heading and list style too. Double-click the button to paint several places; Esc stops.

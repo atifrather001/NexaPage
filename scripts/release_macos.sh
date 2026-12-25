@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Native Mac Studio release preparation. Creates/uses a version tag and adds
-# the verified package to the Windows workflow's draft prerelease.
+# the verified package to the Windows workflow's draft release.
 # Never publishes a draft, overwrites an existing asset, or runs on Linux.
 set -euo pipefail
 cd "$(dirname "$0")/.."

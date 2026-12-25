@@ -12,6 +12,7 @@ from datetime import date
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal, QUrl, qVersion
 from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPalette, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextImageFormat, QTextLength, QTextTableFormat
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSlider, QSplitter, QListWidget, QListWidgetItem, QTabWidget, QMenu, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget, QInputDialog)
+from PySide6.QtNetwork import QSslSocket
 from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from . import PRODUCT, PUBLISHER, REPOSITORY, __version__
 from .document import PageSettings, PAGE_SIZES, atomic_write, open_document, save_document, sanitize_html
@@ -22,6 +23,7 @@ from .urdu import language, normalise_roman, normalise_urdu, URDU_TOKEN, CORRECT
 from . import inpage, lists, painter
 from .ui import icon as ribbon_icon, PaperPreview, theme_thumbnail, colour_icon
 from .themes import THEMES, get_theme
+from .updates import Updater, UpdateWindow
 from concurrent.futures import ThreadPoolExecutor
 
 ASSETS=Path(__file__).parent/"assets"
@@ -77,6 +79,8 @@ def theme_styles(name="Midnight Sapphire"):
     QTabBar::tab {{background:{bg};color:{muted};padding:10px 18px;border:0;}}
     QTabBar::tab:selected {{color:{text};background:{panel};border-bottom:2px solid {accent};}}
     QTabBar::tab:hover {{color:{accent};}}
+    QProgressBar {{background:{raised};border:1px solid {border};border-radius:4px;}}
+    QProgressBar::chunk {{background:{accent};border-radius:3px;}}
     QStatusBar {{border-top:1px solid {border};}}
     QStatusBar QLabel {{color:{muted};}}
     QScrollBar:vertical {{background:{bg};width:11px;margin:0;}}
@@ -623,6 +627,7 @@ class MainWindow(QMainWindow):
         self.zoom_slider=QSlider(Qt.Orientation.Horizontal);self.zoom_slider.setRange(25,250);self.zoom_slider.setValue(100);self.zoom_slider.setFixedWidth(116)
         self.zoom_slider.valueChanged.connect(self.set_zoom);self.statusBar().addPermanentWidget(self.zoom_slider)
         self.zoom_label=QLabel("Fit");self.zoom_label.setFixedWidth(52);self.statusBar().addPermanentWidget(self.zoom_label)
+        self.updates=UpdateWindow(Updater(self),self.close,ASSETS/"icon.png",self)
         self.apply_theme()
         self.new_document()
         self.timer=QTimer(self)
@@ -709,7 +714,10 @@ class MainWindow(QMainWindow):
         self.action(review,"Convert whole document to Urdu",self.convert_document)
         self.action(review,"Personal spelling dictionary…",self.manage_words)
         help=self.menuBar().addMenu("&Help")
-        self.action(help,"Settings",self.show_settings); self.action(help,"About NexaPage",self.show_about)
+        self.action(help,"Settings",self.show_settings)
+        update=self.action(help,"Check for Updates…",self.check_for_updates)
+        update.setMenuRole(QAction.MenuRole.ApplicationSpecificRole)  # the NexaPage menu on a Mac, Help elsewhere
+        self.action(help,"About NexaPage",self.show_about)
 
     def button(self, text, callback, tip=None, primary=False):
         b=QPushButton(text);b.clicked.connect(callback);b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1764,6 +1772,7 @@ class MainWindow(QMainWindow):
         for i in range(self.tabs.count()):
             if not self.guard_close(self.tabs.widget(i).editor):event.ignore();return
         for i in range(self.tabs.count()):self.clear_recovery(self.tabs.widget(i).editor)
+        self.updates.updater.cancel()
         self.engine_timer.stop();self.proof_timer.stop();self._engine_pool.shutdown(wait=False,cancel_futures=True)
         event.accept()
     
@@ -1868,12 +1877,17 @@ class MainWindow(QMainWindow):
         for name,url in [("GitHub",REPOSITORY),("Report issue",REPOSITORY+"/issues/new")]:
             b=QPushButton(name);b.clicked.connect(lambda checked=False,u=url:QDesktopServices.openUrl(QUrl(u)));row.addWidget(b)
         b=QPushButton("Licenses");b.clicked.connect(self.show_licenses);row.addWidget(b);l.addLayout(row)
+        # Close About first: it would block the update window.
+        b=QPushButton("Check for Updates");b.clicked.connect(lambda:(d.reject(),self.check_for_updates()));l.addWidget(b)
         info=f"NexaPage {__version__}\nQt {qVersion()} · PySide6\n{platform.system()} {platform.release()} ({platform.machine()})\nPython {platform.python_version()}"
         box=QLabel(info);box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse);box.setStyleSheet("border:1px solid #657984;border-radius:8px;padding:14px;font-family:monospace;");l.addWidget(box)
         copy=QPushButton("Copy version info");copy.clicked.connect(lambda:QApplication.clipboard().setText(info));l.addWidget(copy)
         legal=QLabel(f"© {date.today().year} {PUBLISHER}\nFree and open source under the MIT License.\nIncludes Qt, PySide6, Noto fonts and separately licensed Urdu language data.")
         legal.setWordWrap(True);legal.setAlignment(ALIGN.AlignCenter);legal.setObjectName("muted");l.addWidget(legal)
         close=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);close.rejected.connect(d.reject);l.addWidget(close);d.exec()
+
+    def check_for_updates(self):
+        self.updates.check()
 
     def show_licenses(self):
         d=QDialog(self);d.setWindowTitle("Licenses");d.resize(720,550)
@@ -1916,6 +1930,7 @@ def main():
                 printer=window.printer(ed);printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
                 out=Path(folder)/"test.pdf";printer.setOutputFileName(str(out));window.print_layout(ed,printer)
                 assert out.exists() and out.stat().st_size>0
+                assert QSslSocket.supportsSsl(),"Check for Updates needs secure connections"
             finally:
                 for i in range(window.tabs.count()):window.tabs.widget(i).editor.document().setModified(False)
                 window.close();app.processEvents()
