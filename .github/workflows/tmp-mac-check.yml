@@ -1,0 +1,22 @@
+name: Temporary Mac check
+on:
+  push:
+    branches: [tmp-check-mac-app-version]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', architecture: arm64}
+      - run: PYTHON=$(which python3.12) bash scripts/build_macos.sh
+      - name: Read the version back
+        run: |
+          for a in dist/NexaPage.app; do mdls -name kMDItemVersion $a || true; plutil -p $a/Contents/Info.plist | grep -i version; codesign -dv $a; codesign --verify --deep --strict $a && echo sealed; done
+          M=$(mktemp -d); hdiutil attach -nobrowse -readonly -mountpoint $M dist/*.dmg; plutil -p $M/NexaPage.app/Contents/Info.plist | grep -i version; codesign --verify --deep --strict $M/NexaPage.app && echo sealed in dmg; hdiutil detach $M
+          PYTHON=.venv/bin/python bash scripts/build_macos.sh --package-only && echo package-only ok
+          plutil -replace CFBundleShortVersionString -string 0.0.0 dist/NexaPage.app/Contents/Info.plist
+          if PYTHON=.venv/bin/python bash scripts/build_macos.sh --package-only; then echo BAD; exit 1; else echo refused as expected; fi
