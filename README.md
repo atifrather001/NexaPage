@@ -2,9 +2,12 @@
 
 **[Download NexaPage](https://atifrather001.github.io/NexaPage/)**
 
-**Free, open-source multilingual word processing.** An independent, Unicode-first
-desktop application from NexaSecure Cloud and AI Inc., inspired by the needs of
-Urdu publishers—not an InPage clone.
+NexaPage is a free, open source Urdu word processor for Mac (Apple silicon) and Windows. Type Roman Urdu
+on any keyboard and get Urdu script in Nastaliq, check your Urdu spelling offline, and print or save as PDF.
+It handles Arabic and English in the same document.
+
+It's an independent, Unicode-first desktop app from NexaSecure Cloud and AI Inc., inspired by the needs of
+Urdu publishers. It isn't an InPage clone.
 
 NexaPage 0.3.2 is the Urdu language and publishing workspace development preview.
 
