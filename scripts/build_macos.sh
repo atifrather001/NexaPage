@@ -35,11 +35,19 @@ if [[ "$PACKAGE_ONLY" == false ]]; then
   python -m PyInstaller --noconfirm --clean --onedir --windowed --name NexaPage \
     --icon nexapage/assets/icon.icns --add-data "nexapage/assets:nexapage/assets" \
     --osx-bundle-identifier com.nexasecureai.nexapage --target-arch arm64 main.py
+  # PyInstaller's command line can't set a version, and leaves 0.0.0 in the app.
+  # Changing Info.plist breaks the seal, so sign the bundle again (ad hoc, as before).
+  plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
+  codesign --force --sign - "$APP"
 else
   echo "Packaging the existing app bundle without rebuilding. Use only with the matching source version."
 fi
 [[ -x "$APP/Contents/MacOS/NexaPage" ]] || { echo "No built app found. Run without --package-only first."; exit 1; }
 file "$APP/Contents/MacOS/NexaPage" | grep -q arm64 || { echo "The existing app is not an Apple Silicon build."; exit 1; }
+APP_VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
+[[ "$APP_VERSION" == "$VERSION" ]] || { echo "The app says it is version $APP_VERSION, but the source is $VERSION. Run without --package-only."; exit 1; }
+codesign --verify --deep --strict "$APP"
 "$PYTHON" scripts/run_build_check.py --label "Packaged app smoke test" --timeout 90 -- "$APP/Contents/MacOS/NexaPage" --smoke-test
 
 # Create the image in a unique temporary directory. Never destroy the previous

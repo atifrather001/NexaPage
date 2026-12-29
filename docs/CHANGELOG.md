@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 — Version number on Mac (test build)
+
+- The Mac app now shows its version in Finder and Get Info. Before, macOS and other apps saw it as 0.0.0. The number in About was already right.
+
 ## 0.3.2 — Check for Updates (test build)
 
 - Check for Updates in the NexaPage menu (Help on Windows) and in About. One click looks up the newest release, downloads the installer for your computer, checks that the file is intact and opens it. You finish the install: on a Mac, drag NexaPage into Applications; on Windows, follow the installer. NexaPage contacts GitHub only when you click, and asks about unsaved documents before it quits.
