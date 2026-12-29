@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 — New app icon (test build)
+
+- New app icon: an Urdu page with a fountain pen on blue, with the NexaPage name. It shows in the taskbar, the Dock, the installer and the app window. Nothing else has changed.
+
 ## 0.3.2 — Check for Updates (test build)
 
 - Check for Updates in the NexaPage menu (Help on Windows) and in About. One click looks up the newest release, downloads the installer for your computer, checks that the file is intact and opens it. You finish the install: on a Mac, drag NexaPage into Applications; on Windows, follow the installer. NexaPage contacts GitHub only when you click, and asks about unsaved documents before it quits.
